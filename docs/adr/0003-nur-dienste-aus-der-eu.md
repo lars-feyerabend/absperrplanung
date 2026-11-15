@@ -1,6 +1,6 @@
 # ADR-0003: Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland
 
-- **Status:** Angenommen; Lizenzlink zu openstreetmap.org offen
+- **Status:** Angenommen; Nachtrag 15.11.2026: Lizenzlink zu openstreetmap.org bleibt (Maintainer)
 - **Datum:** 15.11.2026
 - **Entschieden von:** Maintainer („verwende auf jeden Fall nur APIs aus der EU, vorzugsweise Deutschland. Bezugspunkte zu Nicht-EU-Ländern sind absolut tabu“); Auswahl der Ersatzdienste durch Claude
 - **Quelle:** Sitzung vom 15.11.2026; Prüfung der IP-Adressen über die RIPE-Datenbank am selben Tag
@@ -29,4 +29,8 @@ Der übergebene Stand nutzte Dienste außerhalb der EU: den Overpass-Server `map
 ## Folgen
 
 - ⚠️ Für Kartendaten gibt es praktisch nur noch einen Betreiber: FOSSGIS mit zwei Servern. `overpass.private.coffee` hat am 15.11.2026 in drei Versuchen nie geantwortet. Fallen beide FOSSGIS-Server aus, hilft nur der Zwischenspeicher (ADR-0002). Das spricht für eine eigene Instanz im Betrieb.
-- ⚠️ **Offen:** Der Lizenzhinweis auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright` (OpenStreetMap Foundation, Großbritannien). Die App lädt von dort nichts; die Lizenz der Kartendaten verlangt den Hinweis, und die Richtlinie der Foundation nennt genau diesen Link. Entfernen ginge über einen reinen Texthinweis, der aber hinter der Richtlinie zurückbleibt. Der Maintainer entscheidet.
+- Der Lizenzhinweis auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright` (OpenStreetMap Foundation, Großbritannien). Die App lädt von dort nichts; die Lizenz der Kartendaten verlangt den Hinweis, und die Richtlinie der Foundation nennt genau diesen Link. Ein reiner Texthinweis bliebe hinter der Richtlinie zurück.
+
+## Nachtrag 15.11.2026
+
+Der Maintainer hat entschieden, dass der Lizenzlink auf `https://www.openstreetmap.org/copyright` bleibt. Er ist die einzige zulässige Ausnahme von der Regel dieses ADR, weil er ein Lizenzhinweis ist und die App über ihn keine Daten lädt oder sendet. Weitere Ausnahmen gibt es nicht.

@@ -32,7 +32,7 @@ Serverstandorte geprüft am 15.11.2026 über die IP-Adressen und die RIPE-Datenb
 
 **Nicht verwendet:** keine Schriftdienste (Barlow liegt unter `fonts/` im Repository, Lizenz SIL OFL 1.1 in `fonts/OFL.txt`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps, die App ruft Google nicht auf), keine Analyse- oder Werbedienste, keine Kachelserver (die Karte zeichnet die App selbst).
 
-⚠️ **Einziger Verweis außerhalb der EU:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Ob er bleibt, entscheidet der Maintainer (ADR-0003).
+⚠️ **Einziger Verweis außerhalb der EU:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Er bleibt als einzige Ausnahme (Entscheidung des Maintainers, 15.11.2026, ADR-0003).
 
 Die Kartendaten selbst stammen aus OpenStreetMap, einem weltweiten Gemeinschaftsprojekt; die App bezieht sie ausschließlich über die Server oben.
 
