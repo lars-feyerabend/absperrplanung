@@ -174,7 +174,9 @@ const cv = $('map'), ctx = cv.getContext('2d'), wrap = $('mapwrap');
 const view = { cx: 0, cy: 0, s: 0.5 };
 let dpr = 1, W = 0, H = 0, pal = paletteFromCSS();
 function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H = wrap.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); draw(); }
-function fit() { const R = Math.max(S.r, 150) * 1.15 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.min(W, H) / (2 * R); draw(); }
+// Rand für die Knopfleiste rechts (40 px + 12 px Abstand), beidseitig, damit der Mittelpunkt mittig bleibt
+const FIT_PAD_X = 56, FIT_PAD_Y = 12;
+function fit() { const R = Math.max(S.r, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); draw(); }
 function draw() {
   if (!W) return;
   renderMap(ctx, W, H, dpr, view, st.data, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true });
