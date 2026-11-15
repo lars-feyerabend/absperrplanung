@@ -15,8 +15,9 @@ export const HW_LABEL = { trunk: 'Kraftfahrstraße', trunk_link: 'Kraftfahrstra�
   motorway_link: 'Autobahnauffahrt', motorway: 'Autobahn', residential: 'Wohnstraße', unclassified: 'Nebenstraße', living_street: 'Verkehrsberuhigter Bereich', road: 'Straße', pedestrian: 'Fußgängerzone',
   service: 'Zufahrt', track: 'Feld-/Waldweg', footway: 'Fußweg', path: 'Pfad', cycleway: 'Radweg', steps: 'Treppe', bridleway: 'Reitweg', corridor: 'Durchgang' };
 export const SERVICE_LABEL = { driveway: 'Grundstückszufahrt', parking_aisle: 'Parkplatzgasse', alley: 'Gasse' };
+export function baseKind(r) { return (r.hw === 'service' && SERVICE_LABEL[r.service]) || HW_LABEL[r.hw] || r.hw; }
 export function roadKind(r) {
-  let l = (r.hw === 'service' && SERVICE_LABEL[r.service]) || HW_LABEL[r.hw] || r.hw;
+  let l = baseKind(r);
   if (r.bridge) l += ' (Brücke)'; if (r.tunnel) l += ' (Tunnel)';
   return l;
 }
@@ -46,9 +47,14 @@ export function buildNetwork(data) {
   const n = vx.length, m = sa.length;
   const d = new Float64Array(n), deg = new Uint8Array(n);
   for (let i = 0; i < n; i++) { d[i] = Math.hypot(vx[i], vy[i]); deg[i] = Math.min(255, nb[i].size); }
-  const dmin = new Float64Array(m), dmax = new Float64Array(m);
-  for (let k = 0; k < m; k++) { const a = sa[k], b = sb[k]; dmin[k] = segDist(vx[a], vy[a], vx[b], vy[b]); dmax[k] = Math.max(d[a], d[b]); }
-  return { vx, vy, d, deg, names, sa, sb, sr, dmin, dmax, roads: data.roads };
+  const dmin = new Float64Array(m), dmax = new Float64Array(m), len = new Float64Array(m);
+  const adj = Array.from({ length: n }, () => []); // Abschnitte je Knoten
+  for (let k = 0; k < m; k++) {
+    const a = sa[k], b = sb[k];
+    dmin[k] = segDist(vx[a], vy[a], vx[b], vy[b]); dmax[k] = Math.max(d[a], d[b]); len[k] = Math.hypot(vx[b] - vx[a], vy[b] - vy[a]);
+    adj[a].push(k); adj[b].push(k);
+  }
+  return { vx, vy, d, deg, names, sa, sb, sr, dmin, dmax, len, adj, roads: data.roads };
 }
 
 // ---------- Max-Flow (Dinic) ----------
@@ -101,7 +107,7 @@ export function plan(net, R, opts) {
   const vnode = (v) => {
     const dv = net.d[v]; if (dv < lo) return S; if (dv > hi) return Tn;
     let id = vmap.get(v);
-    if (id === undefined) { id = info.length; vmap.set(v, id); info.push({ x: net.vx[v], y: net.vy[v], d: dv, deg: net.deg[v] }); }
+    if (id === undefined) { id = info.length; vmap.set(v, id); info.push({ x: net.vx[v], y: net.vy[v], d: dv, deg: net.deg[v], v }); }
     return id;
   };
   const radii = [...new Set([lo, R, hi])].filter((r) => r > 0);
@@ -125,7 +131,7 @@ export function plan(net, R, opts) {
       if (pu !== qu) {
         const dm = Math.hypot((px + qx) / 2, (py + qy) / 2);
         const eps = T > 0 ? Math.round(300 * Math.min(1, Math.abs(dm - R) / T)) : 0;
-        edges.push({ u: pu, v: qu, cap: per * 1000 + eps, road, per, ax: px, ay: py, ad: pd, bx: qx, by: qy, bd: qd });
+        edges.push({ u: pu, v: qu, cap: per * 1000 + eps, road, per, seg: k, ax: px, ay: py, ad: pd, bx: qx, by: qy, bd: qd });
       }
       pu = qu; px = qx; py = qy; pd = qd;
     }
@@ -136,12 +142,12 @@ export function plan(net, R, opts) {
   for (const e of edges) {
     if (reach[e.u] === reach[e.v]) continue;
     const iu = e.u > 1 ? info[e.u] : null, iv = e.v > 1 ? info[e.v] : null;
-    let x, y;
-    if (iu && !iu.synth && iu.deg >= 3) { x = iu.x; y = iu.y; }
-    else if (iv && !iv.synth && iv.deg >= 3) { x = iv.x; y = iv.y; }
-    else if (Math.abs(e.ad - R) <= Math.abs(e.bd - R)) { x = e.ax; y = e.ay; }
-    else { x = e.bx; y = e.by; }
-    pts.push({ x, y, road: e.road, per: e.per });
+    let x, y, v;
+    if (iu && !iu.synth && iu.deg >= 3) { x = iu.x; y = iu.y; v = iu.v; }
+    else if (iv && !iv.synth && iv.deg >= 3) { x = iv.x; y = iv.y; v = iv.v; }
+    else if (Math.abs(e.ad - R) <= Math.abs(e.bd - R)) { x = e.ax; y = e.ay; v = iu && !iu.synth ? iu.v : undefined; }
+    else { x = e.bx; y = e.by; v = iv && !iv.synth ? iv.v : undefined; }
+    pts.push({ x, y, road: e.road, per: e.per, seg: e.seg, v });
   }
   const posts = cluster(pts, Math.max(0.5, opts.merge), opts.minPer, R);
   posts.forEach((p) => { p.ang = Math.atan2(p.x, -p.y); if (p.ang < 0) p.ang += 2 * Math.PI; });

@@ -29,6 +29,12 @@ Die App fragt vier öffentliche Overpass-Server gestaffelt: Scheitert einer, kom
 
 Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit der Kreislinie.
 
+## Ortsbeschreibung
+
+- **Benannte Straße:** Straßenname, Hausnummer in der Nähe und Lage zur nächsten Kreuzung, etwa „Eckenerstraße, in Höhe Hausnummer 38, ca. 130 m südwestlich der Kreuzung Weiern“.
+- **Unbenannter Weg** (Zufahrt, Fußweg, Treppe): Die App folgt dem Weg bis zur ersten benannten Straße und nennt ihn danach, etwa „Zufahrt von Im Erdbeerfeld, in Höhe Hausnummer 20“. Liegt der Posten weiter als 20 m von der Abzweigung entfernt, kommt die Entfernung dazu, und Bezüge an der Abzweigung stehen dahinter: „Zufahrt von Nordstraße, ca. 45 m nach der Abzweigung in Höhe Hausnummer 85“.
+- Als Kreuzung zählt nur ein Knoten, an dem mindestens zwei benannte Straßen zusammentreffen. Die eigene Straße erscheint nie als Querstraße.
+
 ## Aufbau
 
 - `src/osm.js` Laden von Overpass und Nominatim, Projektion in lokale Meter
