@@ -1,10 +1,19 @@
 // Live-Daten aus OpenStreetMap (Overpass) und Adresssuche (Nominatim).
+import { cacheGet, cachePut } from './cache.js';
+
+// Reihenfolge der Abfrage. Antwortet ein Server nicht binnen STAGGER_MS, fragt die App
+// zusätzlich den nächsten; die erste vollständige Antwort gewinnt (ADR-0002).
 const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  { name: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
+  { name: 'overpass.private.coffee', url: 'https://overpass.private.coffee/api/interpreter' },
+  { name: 'overpass.kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' },
+  { name: 'maps.mail.ru', url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter' },
 ];
+const QUERY_TIMEOUT_S = 60;                       // Zeitlimit in der Abfrage selbst, damit der Server nicht länger rechnet, als die App wartet
+const REQUEST_TIMEOUT_MS = (QUERY_TIMEOUT_S + 5) * 1000;
+const STAGGER_MS = 12000;
+const CACHE_MAX_AGE_MS = 7 * 24 * 3600 * 1000;    // jüngere Einträge werden ohne Abfrage benutzt
+const QUERY_VERSION = 1;                          // erhöhen, wenn sich die Abfrage ändert
 const SKIP_HW = /^(rest_area|platform|construction|proposed|elevator|services|bus_stop|raceway|bus_guideway|abandoned|disused)$/;
 const LANDUSE = /^(forest|meadow|grass|farmland|industrial|residential|commercial|retail|cemetery|allotments)$/;
 
@@ -20,7 +29,7 @@ export function projection(lat0, lon0) {
 
 function query(lat, lon) {
   const A = (r) => `(around:${r},${lat.toFixed(6)},${lon.toFixed(6)})`;
-  return `[out:json][timeout:90];
+  return `[out:json][timeout:${QUERY_TIMEOUT_S}];
 (
  way${A(1700)}["highway"];
  way${A(1400)}["building"];
@@ -35,25 +44,110 @@ function query(lat, lon) {
 out geom;`;
 }
 
-async function overpass(q, onStatus) {
-  let lastErr;
-  for (const url of OVERPASS) {
-    try {
-      onStatus?.(`Lade Kartendaten (${new URL(url).host}) …`);
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q),
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(45000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.json();
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr || new Error('Overpass nicht erreichbar');
+const fail = (kind, msg, extra) => Object.assign(new Error(msg), { kind, ...extra });
+
+// Eine Abfrage an einen Server. Wirft bei allem, was keine vollständige Antwort ist.
+async function fetchOne(srv, q, signal) {
+  const r = await fetch(srv.url, { method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal });
+  if (!r.ok) throw fail('http', 'HTTP ' + r.status, { status: r.status });
+  const text = await r.text();
+  let json; try { json = JSON.parse(text); } catch { throw fail('parse', 'keine gültige Antwort'); }
+  // Bei Zeit- oder Speicherüberschreitung liefert Overpass HTTP 200 mit einem Hinweis in „remark“
+  // und nur einem Teil der Daten. Fehlende Wege hießen fehlende Posten, deshalb ist das ein Fehler.
+  if (json.remark) throw fail('remark', String(json.remark));
+  if (!Array.isArray(json.elements)) throw fail('parse', 'keine gültige Antwort');
+  return { json, text };
 }
 
-// Lädt alle Daten um einen Mittelpunkt; Koordinaten in Metern relativ zum Mittelpunkt (y nach unten).
-export async function loadArea(lat, lon, onStatus) {
+function reason(e) {
+  if (e.kind === 'timeout') return `keine Antwort nach ${Math.round(REQUEST_TIMEOUT_MS / 1000)} s`;
+  if (e.kind === 'http') return e.status === 429 ? 'zu viele Anfragen (HTTP 429)' : e.status >= 500 ? `ausgelastet (HTTP ${e.status})` : `Fehler (HTTP ${e.status})`;
+  if (e.kind === 'remark') return 'Abfrage abgebrochen, ' + e.message.replace(/^runtime error:\s*/i, '').slice(0, 80);
+  if (e.kind === 'parse') return 'keine gültige Antwort';
+  return typeof navigator !== 'undefined' && navigator.onLine === false ? 'keine Internetverbindung' : 'nicht erreichbar';
+}
+
+export class OverpassError extends Error {
+  constructor(errors) {
+    super(errors.map((e) => `${e.server}: ${e.reason}`).join('; '));
+    this.name = 'OverpassError'; this.errors = errors;
+    this.offline = errors.length > 0 && errors.every((e) => e.reason === 'keine Internetverbindung');
+  }
+}
+
+// Fragt die Server gestaffelt: Scheitert einer schnell, kommt sofort der nächste; antwortet einer
+// nicht binnen STAGGER_MS, läuft der nächste zusätzlich. Die erste vollständige Antwort gewinnt,
+// alle anderen Anfragen werden abgebrochen.
+function overpass(q, { signal, onStatus } = {}) {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now(), errors = [], active = new Map(); // name -> { ctrl, timer }
+    let next = 0, settled = false, stagger = 0;
+    const report = () => onStatus?.({ elapsed: Math.round((Date.now() - t0) / 1000), active: [...active.keys()], errors: errors.slice() });
+    const tick = setInterval(report, 1000);
+    const finish = (fn, v) => {
+      if (settled) return; settled = true;
+      clearInterval(tick); clearTimeout(stagger); signal?.removeEventListener('abort', onAbort);
+      for (const a of active.values()) { clearTimeout(a.timer); a.ctrl.abort(); }
+      fn(v);
+    };
+    const onAbort = () => finish(reject, new DOMException('Laden abgebrochen', 'AbortError'));
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort);
+    const launch = () => {
+      clearTimeout(stagger);
+      if (settled) return;
+      if (next >= OVERPASS.length) { if (!active.size) finish(reject, new OverpassError(errors)); return; }
+      const srv = OVERPASS[next++], ctrl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, REQUEST_TIMEOUT_MS);
+      active.set(srv.name, { ctrl, timer });
+      fetchOne(srv, q, ctrl.signal).then(
+        (res) => { clearTimeout(timer); finish(resolve, { ...res, server: srv.name }); },
+        (e) => {
+          clearTimeout(timer); active.delete(srv.name);
+          if (settled) return;
+          errors.push({ server: srv.name, reason: reason(timedOut ? { kind: 'timeout' } : e) });
+          report(); launch();
+        });
+      report();
+      if (next < OVERPASS.length) stagger = setTimeout(launch, STAGGER_MS);
+    };
+    launch();
+  });
+}
+
+const cacheKey = (lat, lon) => `v${QUERY_VERSION}|${lat.toFixed(6)},${lon.toFixed(6)}`;
+
+/**
+ * Lädt alle Daten um einen Mittelpunkt; Koordinaten in Metern relativ zum Mittelpunkt (y nach unten).
+ * Ein Eintrag im Zwischenspeicher, der jünger als sieben Tage ist, wird ohne Abfrage benutzt
+ * (außer bei refresh). Scheitert die Abfrage, dient ein älterer Eintrag als Ersatz.
+ * Das Ergebnis trägt in data.meta Herkunft und Zeit der Daten.
+ */
+export async function loadArea(lat, lon, { onStatus, signal, refresh = false } = {}) {
+  const key = cacheKey(lat, lon);
+  const cached = await cacheGet(key);
+  const fromCache = (extra) => {
+    let json; try { json = JSON.parse(cached.text); } catch { return null; }
+    return buildArea(lat, lon, json, { source: 'cache', time: cached.time, server: cached.server, osmBase: cached.osmBase, ...extra });
+  };
+  if (cached && !refresh && Date.now() - cached.time < CACHE_MAX_AGE_MS) { const d = fromCache(); if (d) return d; }
+  try {
+    const res = await overpass(query(lat, lon), { signal, onStatus });
+    const osmBase = res.json.osm3s?.timestamp_osm_base || '';
+    cachePut(key, res.text, { server: res.server, osmBase }); // nicht abwarten
+    return buildArea(lat, lon, res.json, { source: 'live', time: Date.now(), server: res.server, osmBase });
+  } catch (e) {
+    if (e.name !== 'AbortError' && cached) { const d = fromCache({ liveError: e }); if (d) return d; }
+    throw e;
+  }
+}
+
+// Wandelt eine Overpass-Antwort in die Datenstruktur der App (auch für Tests mit gespeicherten Antworten).
+export function buildArea(lat, lon, json, meta) {
   const P = projection(lat, lon);
-  const json = await overpass(query(lat, lon), onStatus);
-  const data = { proj: P, roads: [], bld: [], area: [], water: [], rail: [], addr: [], poi: [] };
+  const data = { proj: P, meta, roads: [], bld: [], area: [], water: [], rail: [], addr: [], poi: [] };
   const geo = (g) => { const p = new Float64Array(g.length * 2); g.forEach((pt, i) => { const v = P.toXY(pt.lat, pt.lon); p[i * 2] = v.x; p[i * 2 + 1] = v.y; }); return p; };
   const center = (p) => { let x = 0, y = 0; const n = p.length / 2; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return { x: x / n, y: y / n }; };
   for (const e of json.elements) {
@@ -89,7 +183,7 @@ export async function loadArea(lat, lon, onStatus) {
 
 export async function geocode(q) {
   const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=de,nl,be,lu,at,ch&q=' + encodeURIComponent(q);
-  const r = await fetch(url, { headers: { 'Accept-Language': 'de' } });
+  const r = await fetch(url, { headers: { 'Accept-Language': 'de' }, signal: AbortSignal.timeout(12000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const list = await r.json();
   return list.map((o) => {
@@ -104,7 +198,7 @@ export async function geocode(q) {
 
 export async function reverse(lat, lon) {
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`, { headers: { 'Accept-Language': 'de' } });
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`, { headers: { 'Accept-Language': 'de' }, signal: AbortSignal.timeout(8000) });
     const o = await r.json(); const a = o.address || {};
     return [[a.road, a.house_number].filter(Boolean).join(' '), [a.postcode, a.city || a.town || a.village].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   } catch { return ''; }

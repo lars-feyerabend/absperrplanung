@@ -128,8 +128,17 @@ input[type=checkbox]{accent-color:var(--thw);width:18px;height:18px;vertical-ali
 .search .inwrap svg{position:absolute;left:12px;top:13px}
 .search button{flex:none}
 .sugg{position:static;box-shadow:none;margin-top:6px;max-height:none}
-.loading{position:absolute;inset:0;display:none;place-items:center;background:color-mix(in srgb,var(--map-bg) 55%,transparent);font-weight:600;color:var(--ink)}
+.loading{position:absolute;inset:0;display:none;place-items:center;padding:24px;text-align:center;white-space:pre-line;background:color-mix(in srgb,var(--map-bg) 55%,transparent);font-weight:600;color:var(--ink)}
 .loading.on{display:grid}
+.loading.failed{white-space:normal;font-weight:500;color:var(--warn)}
+.loading.failed div{max-width:420px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.datasrc{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 0;font-size:.85rem;color:var(--muted)}
+.datasrc:empty{display:none}
+.datasrc .btn{flex:none;padding:4px 10px;font-size:.85rem}
+.status .btn{display:block;margin-top:8px;padding:5px 12px;font-size:.88rem}
+.status b,.loading b{font-weight:600}
+.errlist{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:.84rem;text-align:left}
+.loading.failed .btn{margin:10px auto 0}
 .primary{display:block;width:100%;margin-top:26px;padding:15px 16px;border:0;border-radius:10px;background:var(--thw);color:#fff;font:700 1.25rem/1.1 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.01em;cursor:pointer}
 .primary:hover{filter:brightness(1.08)}
 .primary:disabled{opacity:.5;cursor:default}

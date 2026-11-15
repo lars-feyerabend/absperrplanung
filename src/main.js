@@ -23,20 +23,54 @@ const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
 // ---------- Laden ----------
-async function setCenter(lat, lon, label, sub) {
+const when = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function loadingText(s) {
+  let t = `Lade Kartendaten … ${s.elapsed} s`;
+  if (s.active.length) t += `\nFrage ${s.active.join(', ')}`;
+  if (s.errors.length) t += `\n${s.errors.map((e) => `${e.server}: ${e.reason}`).join('\n')}`;
+  return t;
+}
+function showSource(meta) {
+  const el = $('datasrc');
+  if (!meta) { el.innerHTML = ''; return; }
+  const what = meta.source === 'live' ? `Kartendaten live von ${esc(meta.server)}, ${when(meta.time)}` : `Kartendaten aus dem Zwischenspeicher vom ${when(meta.time)}`;
+  el.innerHTML = `<span>${what}</span><button type="button" class="btn" id="reload">Neu laden</button>`;
+  $('reload').onclick = () => { const c = S.center; setCenter(c.lat, c.lon, c.label, c.sub, { refresh: true }); };
+}
+function loadError(e, retry) {
+  const head = e.offline ? 'Keine Internetverbindung, Kartendaten konnten nicht geladen werden.'
+    : e.errors ? 'Kartendaten konnten nicht geladen werden. Alle Overpass-Server sind gerade ausgelastet oder nicht erreichbar.'
+      : 'Kartendaten konnten nicht geladen werden.';
+  const hint = e.offline ? 'Verbindung prüfen und erneut versuchen.' : 'Bitte in ein bis zwei Minuten erneut versuchen.';
+  const details = e.errors ? `<ul class="errlist">${e.errors.map((x) => `<li>${esc(x.server)}: ${esc(x.reason)}</li>`).join('')}</ul>` : `<ul class="errlist"><li>${esc(e.message)}</li></ul>`;
+  const html = `<b>${esc(head)}</b> ${esc(hint)}${e.offline ? '' : details}<button type="button" class="btn">Erneut versuchen</button>`;
+  const el = $('status'); el.className = 'status err'; el.innerHTML = html;
+  el.querySelector('button').onclick = retry;
+  if (!st.data) { // ohne Karte bleibt die Meldung auch über der Karte stehen
+    const L = $('loading'); L.classList.add('on', 'failed');
+    L.innerHTML = `<div>${html}</div>`;
+    L.querySelector('button').onclick = retry;
+  }
+}
+let loadCtrl = null;
+async function setCenter(lat, lon, label, sub, { refresh = false } = {}) {
   const seq = ++st.loadSeq;
-  $('loading').classList.add('on'); status('');
+  loadCtrl?.abort(); const ctrl = loadCtrl = new AbortController();
+  const L = $('loading'); L.classList.remove('failed'); L.textContent = 'Lade Kartendaten …'; L.classList.add('on'); status('');
   try {
-    const data = await loadArea(lat, lon, (m) => { if (seq === st.loadSeq) $('loading').textContent = m; });
+    const data = await loadArea(lat, lon, { signal: ctrl.signal, refresh, onStatus: (s) => { if (seq === st.loadSeq) L.textContent = loadingText(s); } });
     if (seq !== st.loadSeq) return;
     st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net);
     S.center = { lat, lon, label, sub: sub || '' }; save();
     $('clabel').textContent = label; $('csub').textContent = sub || '';
+    showSource(data.meta);
+    if (data.meta.liveError) status(`Aktuelle Kartendaten konnten nicht geladen werden, ${data.meta.liveError.offline ? 'keine Internetverbindung' : 'alle Overpass-Server sind ausgelastet oder nicht erreichbar'}. Angezeigt wird der gespeicherte Stand vom ${when(data.meta.time)}.`, true);
     compute(true); fit();
+    L.classList.remove('on');
   } catch (e) {
-    if (seq === st.loadSeq) status('Kartendaten konnten nicht geladen werden (' + e.message + '). Bitte erneut versuchen.', true);
-  } finally {
-    if (seq === st.loadSeq) { $('loading').classList.remove('on'); $('loading').textContent = 'Lade Kartendaten …'; }
+    if (e.name === 'AbortError' || seq !== st.loadSeq) return;
+    L.classList.remove('on');
+    loadError(e, () => setCenter(lat, lon, label, sub, { refresh }));
   }
 }
 

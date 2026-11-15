@@ -7,6 +7,7 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | Nr. | Entscheidung | Status | Datum |
 |---|---|---|---|
 | [0001](0001-statische-app-ohne-abhaengigkeiten.md) | Statische Web-App ohne Abhängigkeiten, Kartendaten live aus OpenStreetMap | Angenommen | 15.11.2026 |
+| [0002](0002-overpass-gestaffelt-mit-zwischenspeicher.md) | Overpass gestaffelt abfragen, unvollständige Antworten verwerfen, Antworten zwischenspeichern | Angenommen, Serverliste offen | 15.11.2026 |
 
 ## Neue Einträge
 

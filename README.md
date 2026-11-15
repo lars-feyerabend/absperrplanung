@@ -17,6 +17,8 @@ Dann http://localhost:5173 öffnen. Es gibt keine Abhängigkeiten, Node 18 oder 
 
 Beide Dienste sind kostenlos, aber begrenzt. Für den Produktivbetrieb eine eigene Overpass-Instanz oder einen kommerziellen Anbieter einplanen.
 
+Die App fragt vier öffentliche Overpass-Server gestaffelt: Scheitert einer, kommt sofort der nächste; antwortet einer nicht binnen 12 s, läuft der nächste zusätzlich. Antworten mit Fehlerhinweis (Zeit- oder Speicherüberschreitung) gelten als unvollständig und werden verworfen. Jede Antwort landet komprimiert in einem Zwischenspeicher im Browser (IndexedDB, die letzten sechs Mittelpunkte); ist sie jünger als sieben Tage, lädt die App beim nächsten Mal ohne Abfrage. „Neu laden“ unter dem Mittelpunkt holt frische Daten. Einzelheiten in `docs/adr/0002-overpass-gestaffelt-mit-zwischenspeicher.md`.
+
 ## Wie die Posten bestimmt werden
 
 1. Aus den OSM-Wegen entsteht ein Wegenetz (Knoten sind die OSM-Punkte, gemeinsame Punkte verbinden Wege).
@@ -30,6 +32,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 ## Aufbau
 
 - `src/osm.js` Laden von Overpass und Nominatim, Projektion in lokale Meter
+- `src/cache.js` Zwischenspeicher der Overpass-Antworten (IndexedDB)
 - `src/plan.js` Wegenetz, Minimalschnitt, Postenbildung
 - `src/describe.js` Ortsbeschreibung (Straße, Hausnummer, Bezug zur Kreuzung)
 - `src/coords.js` Google-Maps-Format und UTMREF (MGRS, WGS84)
