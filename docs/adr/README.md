@@ -9,6 +9,7 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | [0001](0001-statische-app-ohne-abhaengigkeiten.md) | Statische Web-App ohne Abhängigkeiten, Kartendaten live aus OpenStreetMap | Angenommen | 15.11.2026 |
 | [0002](0002-overpass-gestaffelt-mit-zwischenspeicher.md) | Overpass gestaffelt abfragen, unvollständige Antworten verwerfen, Antworten zwischenspeichern | Angenommen, Serverliste und Staffelzeit ersetzt durch ADR-0003 | 15.11.2026 |
 | [0003](0003-nur-dienste-aus-der-eu.md) | Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland | Angenommen, Lizenzlink offen | 15.11.2026 |
+| [0004](0004-kosten-je-kreuzung-und-ausbuchtungen.md) | Kosten je Kreuzung statt je Wegabschnitt, Kreuzungsbereiche, Ausbuchtungen ohne Ausgang | Angenommen, Grenzwerte zur Prüfung | 15.11.2026 |
 
 ## Neue Einträge
 

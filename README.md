@@ -10,6 +10,10 @@ npm run dev        # oder: node server.mjs 5173
 
 Dann http://localhost:5173 öffnen. Es gibt keine Abhängigkeiten, Node 18 oder neuer reicht.
 
+```bash
+npm test           # prüft mit gespeicherten Daten um den OV Aachen, ob jede Absperrlinie dicht ist
+```
+
 ## Externe Dienste
 
 🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu Ländern außerhalb der EU sind ausgeschlossen (Festlegung Maintainer, 15.11.2026, ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.
@@ -42,10 +46,10 @@ Die App fragt die Overpass-Server gestaffelt: Scheitert einer, kommt sofort der 
 ## Wie die Posten bestimmt werden
 
 1. Aus den OSM-Wegen entsteht ein Wegenetz (Knoten sind die OSM-Punkte, gemeinsame Punkte verbinden Wege).
-2. Alles innerhalb von *Radius − Verschiebung* gilt als innen, alles außerhalb von *Radius + Verschiebung* als außen.
-3. Im Ring dazwischen sucht ein Minimalschnitt (Max-Flow, Dinic) die Absperrlinie, die am wenigsten Kräfte braucht. Kosten je durchtrenntem Wegabschnitt sind die Kräfte je Posten der Wegeart. Bei gleichen Kosten gewinnt die Lösung, die näher an der Kreislinie liegt.
-4. Liegt ein geschnittener Abschnitt an einer Kreuzung im Ring, wird der Posten auf die Kreuzung gelegt, sodass ein Posten mehrere Abzweige sperrt.
-5. Posten, die näher als der eingestellte Abstand beieinander liegen, werden zusammengefasst.
+2. Kreuzungsknoten, die entlang der Wege höchstens 20 m auseinander liegen, bilden einen Kreuzungsbereich (größte Ausdehnung 25 m). So gilt etwa die Kreuzung zweier Straßen mit einem Radweg, den OSM als drei Knoten erfasst, als eine Kreuzung.
+3. Alles innerhalb von *Radius − Verschiebung* gilt als innen, alles außerhalb von *Radius + Verschiebung* als außen. Ausnahme: Eine Ausbuchtung jenseits davon, die höchstens 50 m tief reicht und keinen eigenen Weg nach draußen hat (etwa eine Zufahrtsschleife, die kurz über die Linie ragt), zählt nicht als außen und braucht deshalb keinen Posten.
+4. Im Ring dazwischen sucht ein Minimalschnitt (Max-Flow, Dinic) die Absperrlinie, die am wenigsten Kräfte braucht. Ein Posten kann einen einzelnen Wegabschnitt sperren oder eine ganze Kreuzung mit allen Abzweigen; beides kostet die Kräfte je Posten, bei der Kreuzung die der anspruchsvollsten Wegeart dort. Bei gleichen Kosten gewinnt die Lösung, die näher an der Kreislinie liegt.
+5. Posten am selben Kreuzungsbereich werden zu einem zusammengefasst, ebenso Posten, die näher als der eingestellte Abstand beieinander liegen.
 
 Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit der Kreislinie.
 

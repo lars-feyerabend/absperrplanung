@@ -22,6 +22,7 @@ src/coords.js           Google-Maps-Format und UTMREF (verifiziert)
 src/render.js           Kartendarstellung auf Canvas (Bildschirm und Druck)
 src/print.js            Druckansicht mit Postenliste und Handkarten
 server.mjs              lokaler Vorschau-Server ohne Abhängigkeiten
+test/                   Dichtheitstest mit gespeicherter Overpass-Antwort um den OV Aachen
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory dieses Projekts (siehe unten)
 .claude/launch.json     Vorschau „absperrplanung-dev“ (aus dem AI-Workspace gleichnamig)
@@ -31,6 +32,7 @@ memory/                 Auto-Memory dieses Projekts (siehe unten)
 
 ```bash
 npm run dev          # Vorschau auf http://localhost:5173, Node 18 oder neuer, keine Abhängigkeiten
+npm test             # Dichtheit der Absperrlinie für 768 Fälle mit gespeicherten Daten (test/daten/)
 ```
 
 ## Regeln

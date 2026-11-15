@@ -89,8 +89,12 @@ export function makeDescriber(data, net) {
     }
 
     if (rname || parts.length === 1) {
-      // Kreuzung: zuerst eine an der eigenen Straße, sonst irgendeine in der Nähe
-      let j = own ? nearest(junctions, post.x, post.y, 400, (k) => k.names.includes(own)) : null;
+      // Steht der Posten auf einer Kreuzung, beschreibt sie ihn; sonst zuerst eine Kreuzung an der eigenen
+      // Straße, dann irgendeine in der Nähe
+      const pj = post.junction;
+      let j = pj && pj.names.some((n) => n !== own) && (pj.names.length >= 2 || !own)
+        ? { o: { x: post.x, y: post.y, names: pj.names, deg: pj.names.length >= 3 ? 4 : pj.deg }, d: 0 } : null;
+      if (!j && own) j = nearest(junctions, post.x, post.y, 400, (k) => k.names.includes(own));
       if (!j) j = nearest(junctions, post.x, post.y, 300, (k) => k.names.some((n) => n !== own));
       let jPhrase = '';
       if (j) {
