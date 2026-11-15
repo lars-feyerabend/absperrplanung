@@ -42,8 +42,10 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .co span { color: #4A5263; font-size: 7.5pt; display: block; }
 .names input.f { margin-bottom: 1mm; }
 .time { display: flex; align-items: baseline; gap: 1mm; }
-.time input.f { width: 14mm; text-align: center; }
+.time input.f { width: 10mm; text-align: center; }
+.time { white-space: nowrap; }
 .sum { margin-top: 3mm; font-size: 9pt; color: #4A5263; }
+/* Druckbereich A4 hochkant: 297 mm minus 2 x 12 mm Rand = 273 mm; 1 mm Luft gegen Rundung der Druck-Engines */
 .card { break-before: page; page-break-before: always; height: 272mm; display: flex; flex-direction: column; overflow: hidden; }
 .sheet.cardsheet { padding: 12mm; }
 .chead { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; border-bottom: .8mm solid #14213D; padding-bottom: 2.5mm; }
@@ -68,7 +70,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 @media print {
   body { background: #fff; }
   .toolbar { display: none; }
-  .sheet { width: auto; margin: 0; padding: 0; box-shadow: none; }
+  .sheet, .sheet.cardsheet { width: auto; margin: 0; padding: 0; box-shadow: none; }
   input.f:focus { background: transparent; }
 }
 `;
@@ -78,7 +80,10 @@ document.addEventListener('input', function (e) {
   var k = e.target.getAttribute('data-k'); if (!k) return;
   document.querySelectorAll('[data-k="' + k + '"]').forEach(function (el) { if (el !== e.target) el.value = e.target.value; });
 });
-document.getElementById('doprint').addEventListener('click', function () { window.print(); });
+document.getElementById('doprint').addEventListener('click', function () {
+  // erst drucken, wenn die Schriften geladen sind, sonst setzt der Browser Ersatzschriften ein
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { window.print(); });
+});
 `;
 
 function timeField(k) { return `<span class="time"><input class="f" data-k="${k}" aria-label="Uhrzeit"> Uhr</span>`; }

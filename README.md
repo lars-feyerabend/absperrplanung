@@ -14,6 +14,8 @@ Dann http://localhost:5173 öffnen. Es gibt keine Abhängigkeiten, Node 18 oder 
 npm test           # prüft mit gespeicherten Daten um den OV Aachen, ob jede Absperrlinie dicht ist
 ```
 
+Die Druckansicht lässt sich kopflos als PDF erzeugen, bei laufender Vorschau: `node test/druck-blink.mjs` (Microsoft Edge, also dieselbe Druck-Engine wie Chrome; mit `CHROME=<Pfad>` Google Chrome) und `node test/druck-firefox.mjs`. Erwartet sind bei 300 m um den OV 13 A4-Seiten: zwei für die Postenliste und je eine Handkarte. Geprüft am 15.11.2026 mit Edge und Firefox 159: jede Handkarte genau eine Seite, Tabellenzeilen nicht getrennt, Barlow eingebettet.
+
 ## Externe Dienste
 
 🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu Ländern außerhalb der EU sind ausgeschlossen (Festlegung Maintainer, 15.11.2026, ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.

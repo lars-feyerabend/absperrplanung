@@ -22,7 +22,7 @@ src/coords.js           Google-Maps-Format und UTMREF (verifiziert)
 src/render.js           Kartendarstellung auf Canvas (Bildschirm und Druck)
 src/print.js            Druckansicht mit Postenliste und Handkarten
 server.mjs              lokaler Vorschau-Server ohne Abhängigkeiten
-test/                   Dichtheitstest mit gespeicherter Overpass-Antwort um den OV Aachen
+test/                   Dichtheitstest und Druck-PDF (Edge, Firefox) mit gespeicherter Overpass-Antwort um den OV Aachen
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory dieses Projekts (siehe unten)
 .claude/launch.json     Vorschau „absperrplanung-dev“ (aus dem AI-Workspace gleichnamig)
@@ -84,6 +84,7 @@ npm test             # Dichtheit der Absperrlinie für 768 Fälle mit gespeicher
 
 - Das Bash-Werkzeug läuft in **zsh**. `ls` ist ein eza-Alias; für Dateilisten in Pipes `find` nehmen.
 - `git` und `gh` laufen außerhalb der Bash-Sandbox und stehen deshalb allein in einem Aufruf: kein `cd … &&` davor, keine Pipe.
+- Browser (Edge, Firefox) starten nur außerhalb der Bash-Sandbox; die Druck-Prüfskripte unter `test/` deshalb außerhalb laufen lassen. Google Chrome ist auf diesem Mac nicht installiert.
 - In der Sandbox scheitert die Zertifikatsprüfung bei manchen Hosts, und `dig` erreicht keinen DNS-Server; Overpass-Tests deshalb im Browser der Vorschau, Standortprüfungen (`dig`, `whois -h whois.ripe.net`) außerhalb der Sandbox.
 
 ## Memory-Ablage
