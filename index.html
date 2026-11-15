@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Absperrplanung</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚧</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap" id="mapwrap">
+    <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
+    <div class="tools">
+      <button id="zin" aria-label="Hineinzoomen">+</button>
+      <button id="zout" aria-label="Herauszoomen">−</button>
+      <button id="fit" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
+      <button id="place" aria-pressed="false" aria-label="Mittelpunkt auf der Karte setzen" title="Mittelpunkt auf der Karte setzen"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg></button>
+    </div>
+    <div class="placebar" id="placebar">Auf die Karte tippen, um den Mittelpunkt zu setzen</div>
+    <div class="info" id="info" role="status"></div>
+    <div class="loading" id="loading">Lade Kartendaten …</div>
+    <div class="scale" id="scale"><i></i><span></span></div>
+    <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</div>
+  </div>
+  <aside class="panel">
+    <h1>Absperrplanung</h1>
+    <form class="search" id="searchform" autocomplete="off">
+      <div class="inwrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="q" type="search" placeholder="Adresse oder Ort, z. B. Theaterplatz 1, Aachen" aria-label="Mittelpunkt suchen">
+      </div>
+      <button class="btn" type="submit">Suchen</button>
+    </form>
+    <ul class="sugg" id="sugg" role="listbox"></ul>
+    <div class="center"><span class="pin" aria-hidden="true"></span><div><b id="clabel">–</b><span id="csub"></span></div></div>
+    <p class="status" id="status" aria-live="polite"></p>
+
+    <div class="mode" role="group" aria-label="Rechenweg">
+      <button type="button" id="m-r" aria-pressed="true">Personal für Radius</button>
+      <button type="button" id="m-p" aria-pressed="false">Radius für Personal</button>
+    </div>
+    <div class="budget" id="budget">
+      <label for="avail">Verfügbare Einsatzkräfte</label>
+      <input type="number" id="avail" min="0" max="999" step="1" value="30">
+    </div>
+
+    <div class="radius">
+      <div class="radius-top"><label for="r" id="rlabel">Sperrradius</label><span class="rval"><span id="rv">300</span><small>m</small></span></div>
+      <input type="range" id="r" min="0" max="1000" step="10" value="300">
+      <div class="rmeta"><span id="umfang"></span><span id="flaeche"></span></div>
+    </div>
+
+    <div class="result" aria-live="polite">
+      <div><span class="big" id="nposts">0</span><span class="cap">Absperrposten<br><span id="ncross">0</span> gesperrte Wege</span></div>
+      <div class="people"><span class="big" id="npeople">0</span><span class="cap" id="pcap">Einsatzkräfte<br>gesamt</span></div>
+    </div>
+    <p class="reach" id="reach" aria-live="polite"></p>
+
+    <h2>Personalbedarf je Radius</h2>
+    <svg id="chart" class="chart" viewBox="0 0 356 130" role="img" aria-label="Personalbedarf in Abhängigkeit vom Radius"></svg>
+
+    <h2>Wegearten und Besetzung je Posten</h2>
+    <table>
+      <thead><tr><th>Wegeart</th><th class="n">Posten</th><th class="n">Kräfte</th></tr></thead>
+      <tbody id="cats"></tbody>
+    </table>
+
+    <h2>Berechnung</h2>
+    <div class="settings">
+      <label for="tol">Verschiebung der Posten bis (m)</label><input type="number" id="tol" min="0" max="100" step="5" value="25">
+      <span class="hint">Posten dürfen so weit nach innen oder außen von der Kreislinie abweichen, wenn dadurch weniger Kräfte gebraucht werden, etwa weil eine Stichstraße dann ganz innen oder außen liegt.</span>
+      <label for="merge">Nahe Posten zusammenfassen bis (m)</label><input type="number" id="merge" min="0" max="50" step="1" value="5">
+      <label for="minper">Mindestens Kräfte je Posten</label><input type="number" id="minper" min="0" max="10" step="1" value="2">
+      <label for="bt"><input type="checkbox" id="bt">Brücken und Tunnel nicht zählen<button type="button" class="help" id="bthelp" aria-expanded="false" aria-controls="bttext">?</button></label><span></span>
+      <p class="helptext" id="bttext">Wegabschnitte, die in OpenStreetMap als Brücke oder Tunnel erfasst sind, werden ignoriert. Das ist sinnvoll, wenn eine Straße über oder unter dem Gebiet hindurchführt, ohne eine Verbindung hinein zu haben, etwa eine Autobahnbrücke oder ein Bahntunnel. Falsch ist es, wenn die Brücke selbst der Zugang ist, zum Beispiel eine Fußgängerbrücke, die im Gebiet endet: Dieser Zugang würde dann fehlen.</p>
+    </div>
+
+    <h2>Absperrposten</h2>
+    <ul class="posts" id="posts"></ul>
+
+    <button class="primary" id="print" type="button">Postenliste erzeugen</button>
+    <label class="check"><input type="checkbox" id="withmaps">Je Posten eine Handkarte anhängen (eine DIN-A4-Seite pro Posten)</label>
+
+    <p class="note">Kartendaten: OpenStreetMap, live geladen. Gezählt werden nur in OSM erfasste Wege. Trampelpfade, Grundstückszugänge und offene Flächen fehlen, daher vor Ort prüfen.</p>
+  </aside>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

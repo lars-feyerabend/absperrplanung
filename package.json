@@ -1,0 +1,12 @@
+{
+  "name": "absperrplanung",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Absperrplanung: Absperrposten und Personalbedarf um einen Mittelpunkt aus OpenStreetMap-Daten ermitteln",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  },
+  "engines": { "node": ">=18" }
+}
