@@ -1,6 +1,6 @@
 # ADR-0002: Overpass gestaffelt abfragen, unvollständige Antworten verwerfen, Antworten zwischenspeichern
 
-- **Status:** Angenommen
+- **Status:** Angenommen; Serverliste und Staffelzeit ersetzt durch ADR-0003 (nur Dienste aus der EU)
 - **Datum:** 15.11.2026
 - **Entschieden von:** Claude, im Auftrag des Maintainers „Fallback-Reihenfolge, Timeouts und Fehlermeldungen prüfen, Cache erwägen“ (offener Punkt a der Übergabe)
 - **Quelle:** Live-Messungen am 15.11.2026 im Browser der Vorschau, Mittelpunkt THW OV Aachen

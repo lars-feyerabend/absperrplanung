@@ -1,17 +1,18 @@
-// Live-Daten aus OpenStreetMap (Overpass) und Adresssuche (Nominatim).
+// Live-Daten aus OpenStreetMap (Overpass) und Adresssuche (Photon).
+// 🔴 Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland (ADR-0003).
+// Jeder neue Dienst kommt erst nach Prüfung in die Liste „Externe Dienste“ im README.
 import { cacheGet, cachePut } from './cache.js';
 
 // Reihenfolge der Abfrage. Antwortet ein Server nicht binnen STAGGER_MS, fragt die App
-// zusätzlich den nächsten; die erste vollständige Antwort gewinnt (ADR-0002).
+// zusätzlich den nächsten; die erste vollständige Antwort gewinnt (ADR-0002, ADR-0003).
 const OVERPASS = [
-  { name: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
-  { name: 'overpass.private.coffee', url: 'https://overpass.private.coffee/api/interpreter' },
-  { name: 'overpass.kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' },
-  { name: 'maps.mail.ru', url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter' },
+  { name: 'z.overpass-api.de', url: 'https://z.overpass-api.de/api/interpreter' },       // FOSSGIS e.V., Hetzner Deutschland
+  { name: 'lz4.overpass-api.de', url: 'https://lz4.overpass-api.de/api/interpreter' },   // FOSSGIS e.V., Hetzner Finnland
+  { name: 'overpass.private.coffee', url: 'https://overpass.private.coffee/api/interpreter' }, // Private.coffee, Österreich
 ];
 const QUERY_TIMEOUT_S = 60;                       // Zeitlimit in der Abfrage selbst, damit der Server nicht länger rechnet, als die App wartet
 const REQUEST_TIMEOUT_MS = (QUERY_TIMEOUT_S + 5) * 1000;
-const STAGGER_MS = 12000;
+const STAGGER_MS = 25000;                         // die FOSSGIS-Server brauchen unter Last 25 bis 40 s, ein früherer zweiter Versuch belastete sie doppelt
 const CACHE_MAX_AGE_MS = 7 * 24 * 3600 * 1000;    // jüngere Einträge werden ohne Abfrage benutzt
 const QUERY_VERSION = 1;                          // erhöhen, wenn sich die Abfrage ändert
 const SKIP_HW = /^(rest_area|platform|construction|proposed|elevator|services|bus_stop|raceway|bus_guideway|abandoned|disused)$/;
@@ -181,25 +182,36 @@ export function buildArea(lat, lon, json, meta) {
   return data;
 }
 
-export async function geocode(q) {
-  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=de,nl,be,lu,at,ch&q=' + encodeURIComponent(q);
-  const r = await fetch(url, { headers: { 'Accept-Language': 'de' }, signal: AbortSignal.timeout(12000) });
+// Adresssuche über Photon (komoot GmbH, Potsdam; Server bei Hetzner in Deutschland).
+const PHOTON = 'https://photon.komoot.io';
+const COUNTRIES = new Set(['DE', 'NL', 'BE', 'LU', 'AT', 'CH']); // Suchgebiet, nicht Dienststandort
+const streetOf = (a) => [a.street || (a.type === 'street' ? a.name : '') || '', a.housenumber || ''].join(' ').trim();
+const cityOf = (a) => [a.postcode, a.city || a.locality || a.district || a.county || ''].filter(Boolean).join(' ');
+
+/** Sucht Adressen und Orte; near (Mittelpunkt) bevorzugt Treffer in der Nähe. */
+export async function geocode(q, near) {
+  let url = `${PHOTON}/api/?lang=de&limit=15&q=${encodeURIComponent(q)}`;
+  if (near) url += `&lat=${near.lat.toFixed(4)}&lon=${near.lon.toFixed(4)}`;
+  const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const list = await r.json();
-  return list.map((o) => {
-    const a = o.address || {};
-    const street = [a.road || a.pedestrian || a.footway || '', a.house_number || ''].join(' ').trim();
-    const city = [a.postcode, a.city || a.town || a.village || a.municipality || ''].filter(Boolean).join(' ');
-    const label = o.name && o.name !== a.road ? o.name : (street || o.display_name.split(',')[0]);
-    const sub = [o.name && o.name !== a.road ? street : '', city].filter(Boolean).join(', ') || o.display_name;
-    return { label, sub, lat: +o.lat, lon: +o.lon };
-  });
+  const j = await r.json(), seen = new Set(), out = [];
+  for (const f of j.features || []) {
+    const a = f.properties || {};
+    if (a.countrycode && !COUNTRIES.has(a.countrycode)) continue;
+    const street = streetOf(a), city = cityOf(a);
+    const label = a.name && a.type !== 'street' && a.name !== a.street ? a.name : (street || a.name || '');
+    const sub = [label !== street ? street : '', city].filter(Boolean).join(', ');
+    const key = label + '|' + sub; if (!label || seen.has(key)) continue; seen.add(key);
+    out.push({ label, sub, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
+    if (out.length >= 8) break;
+  }
+  return out;
 }
 
 export async function reverse(lat, lon) {
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`, { headers: { 'Accept-Language': 'de' }, signal: AbortSignal.timeout(8000) });
-    const o = await r.json(); const a = o.address || {};
-    return [[a.road, a.house_number].filter(Boolean).join(' '), [a.postcode, a.city || a.town || a.village].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const r = await fetch(`${PHOTON}/reverse?lang=de&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`, { signal: AbortSignal.timeout(8000) });
+    const a = (await r.json()).features?.[0]?.properties || {};
+    return [streetOf(a), cityOf(a)].filter(Boolean).join(', ');
   } catch { return ''; }
 }

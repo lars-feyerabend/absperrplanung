@@ -1,0 +1,32 @@
+# ADR-0003: Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland
+
+- **Status:** Angenommen; Lizenzlink zu openstreetmap.org offen
+- **Datum:** 15.11.2026
+- **Entschieden von:** Maintainer („verwende auf jeden Fall nur APIs aus der EU, vorzugsweise Deutschland. Bezugspunkte zu Nicht-EU-Ländern sind absolut tabu“); Auswahl der Ersatzdienste durch Claude
+- **Quelle:** Sitzung vom 15.11.2026; Prüfung der IP-Adressen über die RIPE-Datenbank am selben Tag
+- **Ersetzt teilweise:** ADR-0002 (Serverliste und Staffelzeit)
+
+## Kontext
+
+Der übergebene Stand nutzte Dienste außerhalb der EU: den Overpass-Server `maps.mail.ru` (VK, Russland), Nominatim (OpenStreetMap Foundation, Großbritannien, ausgeliefert über Fastly, USA), Google Fonts (Google, USA) und einen Link „In Google Maps öffnen“. Die App plant Absperrungen für das THW; Einsatzorte sollen nicht an Anbieter außerhalb der EU gehen.
+
+## Entscheidung
+
+- **Overpass:** `z.overpass-api.de` (FOSSGIS e.V., Hetzner Deutschland), dann `lz4.overpass-api.de` (FOSSGIS e.V., Hetzner Finnland), dann `overpass.private.coffee` (Verein Private.coffee, Graz, Server in Österreich). `maps.mail.ru` ist entfernt. `overpass.kumi.systems` ist entfernt, weil es auf denselben Server zeigt wie `overpass.private.coffee`. Der allgemeine Name `overpass-api.de` verteilt nur auf die beiden FOSSGIS-Server und entfällt zugunsten der Reihenfolge Deutschland vor Finnland.
+- **Staffelzeit 25 s statt 12 s:** Die FOSSGIS-Server brauchten am 15.11.2026 selbst für eine kleine Zählabfrage 26 bis 28 s. Mit 12 s hätte fast jede Abfrage beide FOSSGIS-Server belastet.
+- **Adresssuche:** Photon von komoot (komoot GmbH, Potsdam; Server bei Hetzner in Deutschland) statt Nominatim. Die Suche bevorzugt Treffer nahe dem aktuellen Mittelpunkt und zeigt nur Treffer in Deutschland und den Nachbarländern.
+- **Schriften:** Barlow und Barlow Condensed liegen im Repository unter `fonts/` (übernommen aus einem anderen Projekt, Lizenz SIL OFL 1.1). Kein Schriftdienst zur Laufzeit.
+- **Kartenlink:** „Auf karte.openstreetmap.de zeigen“ (FOSSGIS e.V., Hetzner Deutschland) statt Google Maps. Das Zahlenformat „Google-Maps-Format“ für die Koordinaten bleibt, weil der Maintainer es ausdrücklich wollte; die App ruft Google nicht auf.
+- Die Liste aller Dienste mit Betreiber und Serverstandort steht im README unter „Externe Dienste“. Ein neuer Dienst kommt erst nach dieser Prüfung in Code und Liste.
+
+## Verworfene Alternativen
+
+- **`overpass.openstreetmap.fr`** (OpenStreetMap France, Server in Frankreich): lehnt Abfragen aus dem Browser ab (Anfrage scheitert ohne Antwort, vermutlich fehlende CORS-Freigabe).
+- **Geokodierer des Bundesamts für Kartographie und Geodäsie:** wäre für das THW als Bundesanstalt naheliegend, braucht aber Zugangsdaten. Kandidat für den Betrieb.
+- **Eigene Overpass-Instanz:** die belastbare Lösung für den Einsatz, gehört aber zum Thema Betrieb, das der Maintainer später angeht.
+- **Bunny Fonts** (Slowenien) als Schriftquelle: liefert die Dateien inzwischen über jsDelivr aus, also über einen Anbieter außerhalb der EU.
+
+## Folgen
+
+- ⚠️ Für Kartendaten gibt es praktisch nur noch einen Betreiber: FOSSGIS mit zwei Servern. `overpass.private.coffee` hat am 15.11.2026 in drei Versuchen nie geantwortet. Fallen beide FOSSGIS-Server aus, hilft nur der Zwischenspeicher (ADR-0002). Das spricht für eine eigene Instanz im Betrieb.
+- ⚠️ **Offen:** Der Lizenzhinweis auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright` (OpenStreetMap Foundation, Großbritannien). Die App lädt von dort nichts; die Lizenz der Kartendaten verlangt den Hinweis, und die Richtlinie der Foundation nennt genau diesen Link. Entfernen ginge über einen reinen Texthinweis, der aber hinter der Richtlinie zurückbleibt. Der Maintainer entscheidet.

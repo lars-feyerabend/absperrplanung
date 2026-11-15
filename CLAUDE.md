@@ -4,7 +4,7 @@ Anleitung für Claude Code in diesem Repository. Angelegt am 15.11.2026 nach dem
 
 ## Das Projekt
 
-**Absperrplanung** ist ein Werkzeug für das THW, Ortsverband Aachen, zur Planung von Absperrungen. Man wählt per Adresssuche (Nominatim) oder Tipp auf die Karte einen Mittelpunkt; die App lädt OpenStreetMap-Daten live über Overpass (1,7 km Umkreis) und bestimmt die Absperrposten mit einem Minimalschnitt im Wegenetz. Dazu gibt es zwei Rechenwege (Personal für Radius, Radius für Personal), eine Ortsbeschreibung je Posten, Koordinaten im Google-Maps-Format und als UTMREF sowie eine Druckansicht mit Postenliste und A4-Handkarten.
+**Absperrplanung** ist ein Werkzeug für das THW, Ortsverband Aachen, zur Planung von Absperrungen. Man wählt per Adresssuche (Photon) oder Tipp auf die Karte einen Mittelpunkt; die App lädt OpenStreetMap-Daten live über Overpass (1,7 km Umkreis) und bestimmt die Absperrposten mit einem Minimalschnitt im Wegenetz. Dazu gibt es zwei Rechenwege (Personal für Radius, Radius für Personal), eine Ortsbeschreibung je Posten, Koordinaten im Google-Maps-Format und als UTMREF sowie eine Druckansicht mit Postenliste und A4-Handkarten.
 
 Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.11.2026 als ZIP mit einem Commit. Wie die App rechnet, steht in `README.md`. Warum etwas so entschieden ist, steht in den ADRs unter `docs/adr/`. Was gerade läuft, steht im Memory-Eintrag `memory/project_stand.md`.
 
@@ -13,7 +13,8 @@ Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.1
 ```
 index.html, styles.css  Oberfläche (eine Seite, ES-Module ohne Build)
 src/main.js             Oberfläche, Karte, Bedienung
-src/osm.js              Overpass und Nominatim, Projektion in lokale Meter
+src/osm.js              Overpass und Photon (Adresssuche), Projektion in lokale Meter
+fonts/                  Barlow und Barlow Condensed, lokal (SIL OFL 1.1)
 src/cache.js            Zwischenspeicher der Overpass-Antworten (IndexedDB)
 src/plan.js             Wegenetz, Minimalschnitt (Dinic), Postenbildung
 src/describe.js         Ortsbeschreibung je Posten
@@ -36,7 +37,8 @@ npm run dev          # Vorschau auf http://localhost:5173, Node 18 oder neuer, k
 
 - **Keine Abhängigkeiten und kein Build**, solange es nicht ausdrücklich entschieden ist. Die App läuft als statische Seite mit ES-Modulen.
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten (etwa eine Overpass-Antwort mit Fehlerhinweis) dürfen nie still als vollständig gelten.
-- **Öffentliche Dienste schonen:** Overpass und Nominatim sind kostenlos und begrenzt. Abfragen nur auf Anlass, Antworten zwischenspeichern, Nutzungsregeln beachten.
+- 🔴 **Nur Dienste aus der EU, vorzugsweise Deutschland** (Maintainer, 15.11.2026, ADR-0003): Betreiber und Server in der EU. Bezüge zu Ländern außerhalb der EU sind tabu, auch für Schriften, Bibliotheken von CDNs und Links. Jeder Dienst steht mit Betreiber und Serverstandort im README unter „Externe Dienste“; ein neuer kommt erst nach Prüfung (IP-Adresse, RIPE-Datenbank, Impressum) hinzu.
+- **Öffentliche Dienste schonen:** Overpass und Photon sind kostenlos und begrenzt. Abfragen nur auf Anlass, Antworten zwischenspeichern, Nutzungsregeln beachten.
 - **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`) und die Schrift Barlow, weil sie im THW-Kontext benutzt wird. Ein neutrales Grundgerüst gilt hier nicht.
 - **Keine CSS-Klassen**, die Werbeblocker ausblenden: `ad`, `banner`, `promo`, `teaser`, `popup`, `social`, `share`, `cookie`, `widget` und ähnliche, auch nicht als Präfix.
 - **Deployment** fasst Claude erst nach Rückfrage an (Maintainer, 15.11.2026: „darum kümmern wir uns später“).
@@ -80,7 +82,7 @@ npm run dev          # Vorschau auf http://localhost:5173, Node 18 oder neuer, k
 
 - Das Bash-Werkzeug läuft in **zsh**. `ls` ist ein eza-Alias; für Dateilisten in Pipes `find` nehmen.
 - `git` und `gh` laufen außerhalb der Bash-Sandbox und stehen deshalb allein in einem Aufruf: kein `cd … &&` davor, keine Pipe.
-- In der Sandbox scheitert die Zertifikatsprüfung bei manchen Hosts (etwa `maps.mail.ru`); Overpass-Tests deshalb im Browser der Vorschau.
+- In der Sandbox scheitert die Zertifikatsprüfung bei manchen Hosts, und `dig` erreicht keinen DNS-Server; Overpass-Tests deshalb im Browser der Vorschau, Standortprüfungen (`dig`, `whois -h whois.ripe.net`) außerhalb der Sandbox.
 
 ## Memory-Ablage
 

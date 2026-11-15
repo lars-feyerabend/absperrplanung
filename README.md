@@ -10,14 +10,34 @@ npm run dev        # oder: node server.mjs 5173
 
 Dann http://localhost:5173 öffnen. Es gibt keine Abhängigkeiten, Node 18 oder neuer reicht.
 
+## Externe Dienste
+
+🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu Ländern außerhalb der EU sind ausgeschlossen (Festlegung Maintainer, 15.11.2026, ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.
+
+| Dienst | Wofür | Betreiber | Server | Adresse im Code |
+|---|---|---|---|---|
+| Overpass API | Kartendaten (Wege, Gebäude, Adressen), 1. Wahl | FOSSGIS e.V., Deutschland | Hetzner, Deutschland | `https://z.overpass-api.de/api/interpreter` |
+| Overpass API | Kartendaten, 2. Wahl | FOSSGIS e.V., Deutschland | Hetzner, Finnland | `https://lz4.overpass-api.de/api/interpreter` |
+| Overpass API | Kartendaten, 3. Wahl | Private.coffee, Verein in Graz, Österreich (ZVR 1758485319) | Alwyzon, Österreich | `https://overpass.private.coffee/api/interpreter` |
+| Photon | Adresssuche und Adresse zu einem gesetzten Punkt | komoot GmbH, Potsdam, Deutschland | Hetzner, Deutschland | `https://photon.komoot.io` |
+| Karte OpenStreetMap Deutschland | Link „Auf karte.openstreetmap.de zeigen“ im Infofenster eines Postens; wird nur beim Klick geöffnet | FOSSGIS e.V., Deutschland | Hetzner, Deutschland | `https://karte.openstreetmap.de` |
+
+Serverstandorte geprüft am 15.11.2026 über die IP-Adressen und die RIPE-Datenbank.
+
+**Nicht verwendet:** keine Schriftdienste (Barlow liegt unter `fonts/` im Repository, Lizenz SIL OFL 1.1 in `fonts/OFL.txt`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps, die App ruft Google nicht auf), keine Analyse- oder Werbedienste, keine Kachelserver (die Karte zeichnet die App selbst).
+
+⚠️ **Einziger Verweis außerhalb der EU:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Ob er bleibt, entscheidet der Maintainer (ADR-0003).
+
+Die Kartendaten selbst stammen aus OpenStreetMap, einem weltweiten Gemeinschaftsprojekt; die App bezieht sie ausschließlich über die Server oben.
+
 ## Datenquellen
 
 - Kartendaten live über die Overpass-API (OpenStreetMap), Umkreis 1,7 km um den Mittelpunkt
-- Adresssuche und Rückwärtssuche über Nominatim (OpenStreetMap)
+- Adresssuche und Rückwärtssuche über Photon
 
-Beide Dienste sind kostenlos, aber begrenzt. Für den Produktivbetrieb eine eigene Overpass-Instanz oder einen kommerziellen Anbieter einplanen.
+Beide Dienste sind kostenlos, aber begrenzt. Für den Produktivbetrieb eine eigene Overpass-Instanz einplanen.
 
-Die App fragt vier öffentliche Overpass-Server gestaffelt: Scheitert einer, kommt sofort der nächste; antwortet einer nicht binnen 12 s, läuft der nächste zusätzlich. Antworten mit Fehlerhinweis (Zeit- oder Speicherüberschreitung) gelten als unvollständig und werden verworfen. Jede Antwort landet komprimiert in einem Zwischenspeicher im Browser (IndexedDB, die letzten sechs Mittelpunkte); ist sie jünger als sieben Tage, lädt die App beim nächsten Mal ohne Abfrage. „Neu laden“ unter dem Mittelpunkt holt frische Daten. Einzelheiten in `docs/adr/0002-overpass-gestaffelt-mit-zwischenspeicher.md`.
+Die App fragt die Overpass-Server gestaffelt: Scheitert einer, kommt sofort der nächste; antwortet einer nicht binnen 25 s, läuft der nächste zusätzlich. Antworten mit Fehlerhinweis (Zeit- oder Speicherüberschreitung) gelten als unvollständig und werden verworfen. Jede Antwort landet komprimiert in einem Zwischenspeicher im Browser (IndexedDB, die letzten sechs Mittelpunkte); ist sie jünger als sieben Tage, lädt die App beim nächsten Mal ohne Abfrage. „Neu laden“ unter dem Mittelpunkt holt frische Daten. Einzelheiten in `docs/adr/0002-overpass-gestaffelt-mit-zwischenspeicher.md`.
 
 ## Wie die Posten bestimmt werden
 
@@ -37,7 +57,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 
 ## Aufbau
 
-- `src/osm.js` Laden von Overpass und Nominatim, Projektion in lokale Meter
+- `src/osm.js` Laden von Overpass und Photon, Projektion in lokale Meter
 - `src/cache.js` Zwischenspeicher der Overpass-Antworten (IndexedDB)
 - `src/plan.js` Wegenetz, Minimalschnitt, Postenbildung
 - `src/describe.js` Ortsbeschreibung (Straße, Hausnummer, Bezug zur Kreuzung)

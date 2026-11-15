@@ -2,7 +2,7 @@ import { loadArea, geocode, reverse } from './osm.js';
 import { CATS, buildNetwork, plan, total, roadKind } from './plan.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor } from './render.js';
-import { toGoogle, toUTMREF, googleLink } from './coords.js';
+import { toGoogle, toUTMREF, mapLink } from './coords.js';
 import { openPrintWindow } from './print.js';
 
 const $ = (id) => document.getElementById(id);
@@ -161,7 +161,7 @@ function select(i, center) {
   if (lis[i] && !center) lis[i].scrollIntoView({ block: 'nearest' });
   const info = $('info');
   info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</span><br>Besetzung: ${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}<br>`
-    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span><br><a href="${googleLink(p.lat, p.lon)}" target="_blank" rel="noopener">In Google Maps öffnen</a>`;
+    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span><br><a href="${mapLink(p.lat, p.lon)}" target="_blank" rel="noopener">Auf karte.openstreetmap.de zeigen</a>`;
   info.querySelector('.x').addEventListener('click', () => select(-1));
   info.classList.add('on');
   if (center) { view.cx = p.x; view.cy = p.y; if (view.s < 1.2) view.s = 1.5; }
@@ -226,7 +226,7 @@ $('searchform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('q').value.trim(); if (q.length < 3) return;
   const ul = $('sugg'); ul.innerHTML = '<li style="cursor:default">Suche …</li>'; ul.classList.add('on');
-  try { results = await geocode(q); } catch { results = []; ul.innerHTML = '<li style="cursor:default">Suche fehlgeschlagen. Bitte erneut versuchen.</li>'; return; }
+  try { results = await geocode(q, S.center); } catch { results = []; ul.innerHTML = '<li style="cursor:default">Suche fehlgeschlagen. Bitte erneut versuchen.</li>'; return; }
   ul.innerHTML = '';
   if (!results.length) { ul.innerHTML = '<li style="cursor:default">Keine Treffer.</li>'; return; }
   results.forEach((r) => {

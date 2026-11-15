@@ -2,6 +2,8 @@
 import { renderToDataURL, LIGHT, catColor } from './render.js';
 import { toGoogle, toUTMREF } from './coords.js';
 
+// Absolut, weil das Druckfenster ohne eigene Adresse entsteht (about:blank).
+const FONTS_CSS = new URL('../fonts/fonts.css', import.meta.url).href;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (n) => n.toLocaleString('de-DE');
 
@@ -134,8 +136,7 @@ export function openPrintWindow({ posts, data, center, R, tol, withMaps }) {
 
     const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <title>Postenliste ${esc(center.label)}, ${fmt(R)} m</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="${FONTS_CSS}">
 <style>${CSS}</style></head><body>
 <div class="toolbar"><button id="doprint">Drucken / Als PDF speichern</button><span>Felder lassen sich vor dem Druck ausfüllen oder leer drucken. Namen und Zeiten werden zwischen Liste und Handkarten abgeglichen.</span></div>
 <section class="sheet">
