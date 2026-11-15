@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entscheidung mit Tragweite hat ein eigenes Dokument: Kontext, Entscheidung, verworfene Alternativen und Folgen.
+
+„Entschieden von“ unterscheidet, ob der Maintainer eine Entscheidung selbst getroffen, einen Vorschlag von Claude übernommen oder Claude sie ohne ausdrückliche Rückfrage gesetzt hat.
+
+| Nr. | Entscheidung | Status | Datum |
+|---|---|---|---|
+| [0001](0001-statische-app-ohne-abhaengigkeiten.md) | Statische Web-App ohne Abhängigkeiten, Kartendaten live aus OpenStreetMap | Angenommen | 15.11.2026 |
+
+## Neue Einträge
+
+Nächste Nummer, Dateiname `NNNN-kurzer-titel.md`, Kopf mit Status, Datum, „Entschieden von“ und Quelle, dann Kontext, Entscheidung, verworfene Alternativen und Folgen. Alte ADRs werden nicht umgeschrieben, sondern durch ein neues ersetzt, das auf sie verweist; das alte bekommt den Status „Ersetzt durch ADR-NNNN“.

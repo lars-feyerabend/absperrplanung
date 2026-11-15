@@ -1,3 +1,26 @@
 node_modules/
 .DS_Store
 *.log
+
+# Lokale Einstellungen von Claude Code (enthalten den absoluten Memory-Pfad dieses Rechners)
+.claude/settings.local.json
+
+# Private Notizen, die nicht ins Backup sollen
+memory/private/
+
+# Geheimnisse gehören nie ins Repository.
+.env
+.env.*
+!.env.example
+
+# Lokale Werkzeugdateien für Claude Code.
+# Gehört nicht in dieses private Repository.
+.claude/.*-manifest.json
+.claude/.sync-timestamp
+.claude/.sync.log
+.claude/commands/
+.claude/data/
+.claude/hooks/
+.claude/rules/
+.claude/settings.json
+.claude/skills/
