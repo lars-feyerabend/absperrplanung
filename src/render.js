@@ -1,5 +1,6 @@
 // Kartendarstellung auf Canvas (Bildschirm und Druck).
-import { drawMarks } from './marks.js';
+import { drawMarks, drawMeasure } from './marks.js';
+import { gridLabel } from './grid.js';
 export const LIGHT = {
   bg: '#F2F1EC', bld: '#D9D5CC', bldEdge: '#C8C3B8', forest: '#DCE8D2', green: '#E4EDD8', res: '#ECE9E3', ind: '#E6E1EA',
   water: '#BFD6EA', road: '#FFFFFF', casing: '#BDB7AC', minor: '#A9A397', rail: '#8A8A8A', label: '#2E333D', thw: '#003399', ink: '#14213D',
@@ -74,6 +75,7 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
  *   sealGeo: { inside, leak } als Strecken [x1, y1, x2, y2, …] für das Overlay „Gesperrter Bereich“ (ADR-0007)
  *   entrances: offene Zugänge [{ x, y }], rot markiert
  *   marks: projizierte Markierungen (marks.js, project), msel: gewählte, draft: Markierung im Entstehen, gray: Schwarzweiß
+ *   grid: UTMREF-Gitter aus grid.js (gridLines), gridLeft/gridTop: Rand für die Beschriftung; measure: laufende Messung
  *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
  *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
@@ -87,7 +89,7 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
   const vis = (f) => { const b = bb(f); return b[2] >= vb[0] && b[0] <= vb[2] && b[3] >= vb[1] && b[1] <= vb[3]; };
   const path = (p, close) => { ctx.beginPath(); ctx.moveTo(sx(p[0]), sy(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(sx(p[i]), sy(p[i + 1])); if (close) ctx.closePath(); };
   if (opts.overview && (!data || s < DETAIL_MIN)) drawOverview(ctx, opts.overview, sx, sy, s, W, H, pal, vis, path);
-  if (!data || s < DETAIL_MIN) { drawCenter(ctx, sx, sy, s, W, H, pal, opts, []); return; }
+  if (!data || s < DETAIL_MIN) { drawGrid(ctx, opts.grid, sx, sy, W, H, { left: opts.gridLeft, top: opts.gridTop }); drawCenter(ctx, sx, sy, s, W, H, pal, opts, []); return; }
 
   for (const a of data.area) { const k = AREA[a.k]; if (!k || !vis(a)) continue; ctx.fillStyle = pal[k]; path(a.p, true); ctx.fill(); }
   for (const w of data.water) { if (!vis(w)) continue; if (w.k === 'a') { ctx.fillStyle = pal.water; path(w.p, true); ctx.fill(); } else { ctx.strokeStyle = pal.water; ctx.lineWidth = Math.max(1.5, 3 * s); path(w.p, false); ctx.stroke(); } }
@@ -123,7 +125,30 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
     }
   }
 
+  drawGrid(ctx, opts.grid, sx, sy, W, H, { left: opts.gridLeft, top: opts.gridTop });
   drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads);
+}
+
+/** UTMREF-Gitter mit Beschriftung: Ostwerte am oberen, Nordwerte am linken Rand (ab left, top). */
+export function drawGrid(ctx, g, sx, sy, W, H, o = {}) {
+  if (!g) return;
+  const k = o.scale || 1, left = o.left ?? 0, top = o.top ?? 0;
+  ctx.save(); ctx.lineWidth = k;
+  for (const l of g.lines) {
+    ctx.strokeStyle = l.kind === 'Z' ? 'rgba(20,33,61,.8)' : 'rgba(20,33,61,.4)'; ctx.setLineDash(l.kind === 'Z' ? [8 * k, 5 * k] : []);
+    ctx.beginPath(); l.pts.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)))); ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.font = `600 ${11 * k}px "Barlow",sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const cross = (P, ax, v) => { for (let i = 1; i < P.length; i++) { const a = P[i - 1][ax], b = P[i][ax]; if (a !== b && (a - v) * (b - v) <= 0) { const t = (v - a) / (b - a); return [P[i - 1][0] + t * (P[i][0] - P[i - 1][0]), P[i - 1][1] + t * (P[i][1] - P[i - 1][1])]; } } return null; };
+  for (const l of g.lines) {
+    if (l.kind === 'Z') continue;
+    const P = l.pts.map(([x, y]) => [sx(x), sy(y)]), hit = l.kind === 'E' ? cross(P, 1, top + 10 * k) : cross(P, 0, left + 14 * k);
+    if (!hit || hit[0] < left || hit[0] > W || hit[1] < top || hit[1] > H) continue;
+    const t = gridLabel(l.value, g.step), w = ctx.measureText(t).width + 6 * k;
+    ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(hit[0] - w / 2, hit[1] - 7 * k, w, 14 * k);
+    ctx.fillStyle = '#14213D'; ctx.fillText(t, hit[0], hit[1] + 0.5);
+  }
+  ctx.restore();
 }
 
 // Kreis, Straßennamen, Mittelpunkt und Posten (im Übersichtsmaßstab ohne Straßennamen)
@@ -144,6 +169,7 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
   if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.thw, 0.45), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
   if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft, symbolImage: opts.symbolImage });
+  if (opts.measure) drawMeasure(ctx, opts.measure, sx, sy);
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
 

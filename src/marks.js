@@ -166,3 +166,25 @@ export function insertVertex(m, pm, wx, wy, tol, proj) {
 }
 /** Kleinste Punktzahl je Art, damit eine Markierung gültig ist. */
 export const MIN_PTS = { linie: 2, pfeil: 2, flaeche: 3, rechteck: 2, kreis: 2, text: 1, zeichen: 1 };
+
+// ---------- Messen (vorübergehend, nicht Teil der Planung) ----------
+/** Länge in Metern lesbar: unter 1 km in Metern, darüber in Kilometern mit zwei Nachkommastellen. */
+export const fmtLen = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2).replace('.', ',')} km`);
+export function measureLength(P) { let t = 0; for (let i = 1; i < P.length; i++) t += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return t; }
+/** Zeichnet eine Messung { P: [[x, y], …], cursor, done }: Linie, Punkte und die Länge jeder Teilstrecke. */
+export function drawMeasure(ctx, M, sx, sy) {
+  const P = M.cursor && !M.done ? [...M.P, M.cursor] : M.P;
+  if (!P.length) return;
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const path = () => { ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)))); };
+  path(); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 5; ctx.stroke();
+  path(); ctx.strokeStyle = '#14213D'; ctx.lineWidth = 2; ctx.setLineDash(M.done ? [] : [7, 4]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = '600 12px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 1; i < P.length; i++) {
+    const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (!d) continue;
+    const x = (sx(P[i][0]) + sx(P[i - 1][0])) / 2, y = (sy(P[i][1]) + sy(P[i - 1][1])) / 2, t = fmtLen(d), w = ctx.measureText(t).width + 8;
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillRect(x - w / 2, y - 9, w, 18); ctx.fillStyle = '#14213D'; ctx.fillText(t, x, y + 0.5);
+  }
+  M.P.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(sx(x), sy(y), 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14213D'; ctx.stroke(); });
+  ctx.restore();
+}

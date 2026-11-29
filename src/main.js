@@ -1,6 +1,7 @@
 import { CATS, buildNetwork, plan, total, seal, postAt, numberPosts, toPlanPosts, fromPlanPosts } from './plan.js';
 import { createHistory, newId } from './planung.js';
-import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVertex, MIN_PTS } from './marks.js';
+import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVertex, MIN_PTS, fmtLen, measureLength } from './marks.js';
+import { gridLines } from './grid.js';
 import { renderMarkList, renderMarkEditor } from './ui/markierungen.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
@@ -17,7 +18,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false, recentSymbols: [] };
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false, recentSymbols: [], grid: false };
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
@@ -320,7 +321,9 @@ function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H 
 // Sichtbarer Teil der Karte: links die Knopfleiste, rechts der Seitenbereich, solange er offen ist.
 // Zentriert wird auf diesen Teil, damit der Umkreis nicht unter dem Seitenbereich liegt.
 const FIT_PAD_Y = 12;
-function visArea() { const x0 = 60, x1 = W - (center && !folded ? 384 : 0) - 12; return { x0, x1, cx: (x0 + x1) / 2, w: Math.max(120, x1 - x0) }; }
+// Breite der Werkzeugleiste links (zwei Spalten zu 40 px samt Rand)
+const TOOLBAR_W = 104;
+function visArea() { const x0 = TOOLBAR_W, x1 = W - (center && !folded ? 384 : 0) - 12; return { x0, x1, cx: (x0 + x1) / 2, w: Math.max(120, x1 - x0) }; }
 function fit() {
   const a = visArea();
   if (center) { const R = Math.max(shownR() || 300, 150) * 1.1 + S.tol; view.s = Math.max(0.1, Math.min(a.w, H - 2 * FIT_PAD_Y)) / (2 * R); view.cx = (W / 2 - a.cx) / view.s; view.cy = 0; }
@@ -338,13 +341,15 @@ function draw() {
   const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
   renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center,
     sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null,
-    marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft, symbolImage });
+    marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft, symbolImage,
+    grid: S.grid ? gridLines(st.proj, [view.cx - W / 2 / view.s, view.cy - H / 2 / view.s, view.cx + W / 2 / view.s, view.cy + H / 2 / view.s], view.s) : null,
+    gridLeft: TOOLBAR_W, gridTop: 0, measure: ui === 'planen' ? measure : null });
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
 let rafD = 0; const reqDraw = () => { cancelAnimationFrame(rafD); rafD = requestAnimationFrame(draw); };
-const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null, draft = null;
+const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null, draft = null, measure = null;
 const projMarks = () => pl.marks.map((m) => project(m, st.proj));
 const localXY = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const toWorld = (x, y) => [(x - W / 2) / view.s + view.cx, (y - H / 2) / view.s + view.cy];
@@ -417,6 +422,7 @@ async function tap(e) {
   }
   if (ui === 'planen' && tool === 'post') { if (st.net) addPostAt(...toWorld(x, y)); return; }
   if (ui === 'planen' && DRAW.has(tool)) { drawTap(...toWorld(x, y)); return; }
+  if (ui === 'planen' && tool === 'messen') { if (!measure || measure.done) measure = { P: [] }; measure.P.push(toWorld(x, y)); updateMeasure(); return; }
   const i = hitPost(x, y);
   if (ui === 'planen' && i < 0) { const [wx, wy] = toWorld(x, y); const mi = hitMark(projMarks(), wx, wy, 8 / view.s); select(-1); selectMark(mi); return; }
   select(i, false);
@@ -432,9 +438,10 @@ const TOOL_HINT = {
   kreis: 'Mittelpunkt klicken, dann einen Punkt auf dem Rand.',
   text: 'Auf die Karte klicken, wo der Text stehen soll.',
 };
+TOOL_HINT.messen = 'Punkte klicken, um zu messen. Doppelklick oder Eingabe beendet, Esc löscht.';
 const toolHint = (t) => (t === 'zeichen' ? `Auf die Karte klicken, um „${pendingSymbol?.name || 'Zeichen'}“ zu setzen. Esc beendet.` : TOOL_HINT[t]);
 function updateHintbar() {
-  const t = ui === 'planen' && toolHint(tool);
+  const t = ui === 'planen' && !(tool === 'messen' && measure) && toolHint(tool);
   $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : t || '';
   $('placebar').classList.toggle('on', !!(placing || t)); cv.classList.toggle('place', !!(placing || t));
 }
@@ -445,11 +452,14 @@ document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (mod && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey ? redo : undo)(); return; }
   if (draft && !typing && e.key === 'Enter') { e.preventDefault(); finishDraft(); return; }
+  if (measure && !measure.done && !typing && e.key === 'Enter') { e.preventDefault(); finishMeasure(); return; }
+  if (measure && !measure.done && !typing && e.key === 'Backspace') { e.preventDefault(); measure.P.pop(); if (!measure.P.length) measure = null; updateMeasure(); return; }
   if (draft && !typing && e.key === 'Backspace') { e.preventDefault(); draft.P.pop(); if (!draft.P.length) draft = null; draw(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui === 'planen' && st.sel >= 0) { e.preventDefault(); deletePost(st.sel); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui === 'planen' && st.msel >= 0) { e.preventDefault(); deleteMark(st.msel); return; }
   if (e.key !== 'Escape') return;
   if (draft) { draft = null; draw(); return; }
+  if (measure) { measure = null; updateMeasure(); return; }
   setMenu(false); $('sugg').classList.remove('on');
   if (placing) setPlacing(false);
   if (searching) { searching = false; $('sugg').classList.remove('on'); renderSide(); }
@@ -484,13 +494,15 @@ function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.i
 function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl.posts.splice(i, 1); changed(null); }
 function setTool(t) {
   tool = t;
-  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post'], ...[...DRAW].map((k) => ['t-' + k, k])]) $(id).setAttribute('aria-pressed', String(tool === v));
+  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post'], ['t-messen', 'messen'], ...[...DRAW].map((k) => ['t-' + k, k])]) $(id).setAttribute('aria-pressed', String(tool === v));
+  if (tool !== 'messen' && measure) { measure = null; $('measbar').hidden = true; }
   if (tool !== 'zeichen') pendingSymbol = null;
   if (draft && draft.kind !== tool) { draft = null; draw(); }
   updateHintbar();
 }
 $('t-select').onclick = () => setTool('select');
 for (const k of ['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']) $('t-' + k).onclick = () => setTool(tool === k ? 'select' : k);
+$('t-messen').onclick = () => setTool(tool === 'messen' ? 'select' : 'messen');
 $('t-zeichen').onclick = () => (tool === 'zeichen' ? setTool('select') : openSymbols(-1));
 $('t-post').onclick = $('ptpost').onclick = () => setTool(tool === 'post' ? 'select' : 'post');
 $('undo').onclick = undo; $('redo').onclick = redo;
@@ -621,10 +633,33 @@ cv.addEventListener('pointermove', (e) => {
   const [x, y] = localXY(e);
   if (S.coords && W) showCoords(x, y);
   if (draft) { draft.cursor = toWorld(x, y); reqDraw(); }
+  if (measure && !measure.done) { measure.cursor = toWorld(x, y); updateMeasure(); }
 });
+// ---------- Messen (ADR-0007) ----------
+// Vorübergehend: Die Messung gehört nicht zur Planung und landet weder im Rückgängig noch in der Datei, außer man
+// übernimmt sie als Linie.
+function updateMeasure() {
+  const bar = $('measbar');
+  if (!measure || !measure.P.length) { bar.hidden = true; updateHintbar(); draw(); return; }
+  const P = measure.done || !measure.cursor ? measure.P : [...measure.P, measure.cursor], n = P.length - 1;
+  $('meastext').textContent = `${fmtLen(measureLength(P))}${n > 1 ? `, ${n} Teilstrecken` : ''}${measure.done ? '' : ' · Doppelklick beendet'}`;
+  $('meastake').hidden = $('measclear').hidden = !measure.done;
+  bar.hidden = false; updateHintbar(); draw();
+}
+function finishMeasure() {
+  if (!measure) return;
+  measure.P = measure.P.filter((p, i, a) => i === 0 || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) * view.s > 4);
+  measure.done = measure.P.length >= 2; if (!measure.done) measure = null;
+  updateMeasure();
+}
+$('meastake').onclick = () => { if (!measure) return; const P = measure.P; measure = null; updateMeasure(); createMark('linie', P); };
+$('measclear').onclick = () => { measure = null; updateMeasure(); };
+function applyGrid() { $('gridbtn').setAttribute('aria-pressed', String(!!S.grid)); }
+$('gridbtn').onclick = () => { S.grid = !S.grid; save(); applyGrid(); draw(); };
 cv.addEventListener('dblclick', (e) => {
   if (ui !== 'planen') return;
   if (draft && ['linie', 'pfeil', 'flaeche'].includes(draft.kind)) { finishDraft(); return; }
+  if (measure && !measure.done) { finishMeasure(); return; }
   if (tool === 'select' && st.msel >= 0) {
     const [wx, wy] = toWorld(...localXY(e)), m = pl.marks[st.msel], sn = snapshot();
     if (insertVertex(m, project(m, st.proj), wx, wy, 8 / view.s, st.proj)) { record(sn); markEdited(); renderSide(); draw(); }
@@ -747,7 +782,7 @@ async function regionsChanged() {
   else { $('loading').className = 'loading'; draw(); }
 }
 
-applyModeUI(); applyCoords(); applySealView(); resize();
+applyModeUI(); applyCoords(); applySealView(); applyGrid(); resize();
 $('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = '';
 setPhase('leer');
 if (!API) {

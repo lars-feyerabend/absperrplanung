@@ -49,14 +49,17 @@
         <button id="t-kreis" type="button" aria-pressed="false" aria-label="Kreis zeichnen" title="Kreis zeichnen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg></button>
         <button id="t-text" type="button" aria-pressed="false" aria-label="Text setzen" title="Text setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13"/></svg></button>
         <button id="t-zeichen" type="button" aria-pressed="false" aria-label="Taktisches Zeichen setzen" title="Taktisches Zeichen setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="10"/><path d="M4 7l16 10M20 7L4 17"/></svg></button>
+        <button id="t-messen" type="button" aria-pressed="false" aria-label="Entfernung messen" title="Entfernung messen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></button>
         <button id="t-seal" type="button" aria-pressed="false" aria-label="Gesperrten Bereich zeigen" title="Gesperrten Bereich zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg></button>
       </div>
       <button id="zin" type="button" aria-label="Hineinzoomen" title="Hineinzoomen">+</button>
       <button id="zout" type="button" aria-label="Herauszoomen" title="Herauszoomen">−</button>
       <button id="fit" type="button" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
       <button id="place" type="button" aria-pressed="false" aria-label="Mittelpunkt auf der Karte setzen" title="Mittelpunkt auf der Karte setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg></button>
+      <button id="gridbtn" type="button" aria-pressed="false" aria-label="UTMREF-Gitter zeigen" title="UTMREF-Gitter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/></svg></button>
       <button id="coordbtn" type="button" aria-pressed="true" aria-label="Koordinaten unter dem Mauszeiger zeigen" title="Koordinaten unter dem Mauszeiger"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
     </div>
+    <div class="measbar" id="measbar" hidden><span id="meastext"></span><button class="btn" id="meastake" type="button">Als Linie übernehmen</button><button class="btn" id="measclear" type="button">Löschen</button></div>
     <div class="placebar" id="placebar">Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen</div>
     <div class="info" id="info" role="status"></div>
     <div class="maplow">
