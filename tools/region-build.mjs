@@ -126,19 +126,19 @@ export async function buildRegion({ pbf, out, osmium = process.env.OSMIUM_PATH |
       continue;
     }
     // Linien aus Wegen; Flächen nur aus Multipolygon-Relationen (jeder äußere Ring als eigenes Objekt)
-    let rings;
+    let rings, oid = id;
     if (g.type === 'LineString') rings = [g.coordinates];
     else if (g.type === 'Polygon') rings = [g.coordinates[0]];
     else if (g.type === 'MultiPolygon') rings = g.coordinates.map((poly) => poly[0]);
     else { count.skipped++; continue; }
-    const isRel = g.type !== 'LineString';
-    // Ein geschlossener Weg mit area=yes kommt von osmium zusätzlich als Fläche (Kennung a + doppelte Weg-ID).
-    // Die Linie desselben Wegs ist schon dabei, deshalb zählen nur Flächen aus Relationen (ungerade Kennung).
-    if (isRel && Number(id.slice(1)) % 2 === 0) { count.skipped++; continue; }
+    let isRel = g.type !== 'LineString';
+    // Ein geschlossener Weg mit area=yes kommt von osmium nur als Fläche (Kennung a + doppelte Weg-ID).
+    // Die frühere Abfrage lieferte ihn als Weg, deshalb wird er hier wieder ein Weg mit seiner eigenen Kennung.
+    if (isRel && Number(id.slice(1)) % 2 === 0) { oid = 'w' + Number(id.slice(1)) / 2; rings = rings.slice(0, 1); isRel = false; }
     if (isRel && tags.highway) { count.skipped++; continue; } // Straßenflächen aus Relationen kannte die frühere Abfrage nicht
     rings.forEach((coords, n) => {
       if (coords.length < 2) return;
-      const rid = isRel ? `${id}.${n}` : id, b = bbox(coords);
+      const rid = isRel ? `${oid}.${n}` : oid, b = bbox(coords);
       if (b[0] < bb[0]) bb[0] = b[0]; if (b[1] < bb[1]) bb[1] = b[1]; if (b[2] > bb[2]) bb[2] = b[2]; if (b[3] > bb[3]) bb[3] = b[3];
       put(cellsOf(b), JSON.stringify([rid, tags, encode(coords)]) + '\n');
       if (isRel) count.relationRings++;

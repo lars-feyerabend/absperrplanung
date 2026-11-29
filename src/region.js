@@ -5,8 +5,10 @@
 import { buildArea, projection } from './osm.js';
 
 export const CELL_DLAT = 0.02, CELL_DLON = 0.03; // muss zu tools/region-build.mjs passen
-// Umkreise der früheren Abfrage (osm.js, query): Wege 1,7 km, Gebäude und Adresspunkte 1,4 km
-export const R_WAYS = 1700, R_NEAR = 1400;
+// Umkreise der früheren Abfrage (osm.js, query): Wege 1,7 km, Gebäude und Adresspunkte 1,4 km.
+// Overpass misst auf der Kugel, die App in einer lokalen Projektion, die um etwa 0,1 % längere Strecken
+// ergibt. Der Zuschlag sorgt dafür, dass am Rand kein Weg fehlt, den die frühere Abfrage geliefert hätte.
+export const R_WAYS = 1700, R_NEAR = 1400, R_MARGIN = 10;
 const NATURAL = /^(wood|water)$/, WATERWAY = /^(river|stream|canal)$/, RAIL = /^(rail|light_rail|tram)$/;
 
 // Radius, bis zu dem ein Objekt mit diesen Merkmalen aufgenommen wird; 0 heißt gar nicht.
@@ -19,7 +21,7 @@ function radiusFor(tags, isNode) {
 }
 
 /** Schlüssel aller Zellen, die einen Kreis mit Radius r (m) um lat/lon berühren. */
-export function cellsAround(lat, lon, r = R_WAYS) {
+export function cellsAround(lat, lon, r = R_WAYS + R_MARGIN) {
   const dLat = r / 111320, dLon = r / (111320 * Math.cos(lat * Math.PI / 180)), out = [];
   for (let a = Math.floor((lat - dLat) / CELL_DLAT); a <= Math.floor((lat + dLat) / CELL_DLAT); a++)
     for (let o = Math.floor((lon - dLon) / CELL_DLON); o <= Math.floor((lon + dLon) / CELL_DLON); o++) out.push(`${a}_${o}`);
@@ -54,7 +56,7 @@ export async function collectElements(lat, lon, readers) {
         if (seen.has(id)) continue;
         const isNode = id[0] === 'n', r = radiusFor(tags, isNode);
         if (!r) continue;
-        const r2 = r * r;
+        const r2 = (r + R_MARGIN) ** 2;
         if (isNode) {
           const p = P.toXY(c[0] / 1e7, c[1] / 1e7);
           if (p.x * p.x + p.y * p.y > r2) continue;
