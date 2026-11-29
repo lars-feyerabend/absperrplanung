@@ -7,9 +7,8 @@
   "main": "electron/main.mjs",
   "scripts": {
     "app": "electron .",
-    "dev": "node server.mjs",
-    "start": "node server.mjs",
     "test": "node test/dichtheit.mjs && node test/koordinaten.mjs && node test/region.mjs",
+    "test:app": "node test/app.mjs",
     "region": "node tools/region-build.mjs"
   },
   "engines": {

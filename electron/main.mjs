@@ -53,6 +53,8 @@ function createWindow() {
 }
 
 const progressTo = (e) => (p) => { if (!e.sender.isDestroyed()) e.sender.send('regions:progress', p); };
+// Nach jeder Änderung am Bestand erfahren alle Fenster davon, auch wenn der Auftrag nicht aus dem Dialog kam
+const changed = async (job) => { try { return await job; } finally { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('regions:changed'); } };
 
 app.whenReady().then(() => {
   logFile = join(app.getPath('userData'), 'netzsperre.log');
@@ -74,14 +76,14 @@ app.whenReady().then(() => {
   ipcMain.handle('regions:coverage', (_, lat, lon, r) => regions.coverage(+lat, +lon, +r));
   ipcMain.handle('regions:catalog', () => regions.catalog());
   ipcMain.handle('regions:size', (_, id) => regions.size(String(id)));
-  ipcMain.handle('regions:install', (e, id) => regions.install(String(id), progressTo(e)));
-  ipcMain.handle('regions:update', (e, id) => regions.update(String(id), progressTo(e)));
-  ipcMain.handle('regions:remove', (_, id) => regions.remove(String(id)));
+  ipcMain.handle('regions:install', (e, id) => changed(regions.install(String(id), progressTo(e))));
+  ipcMain.handle('regions:update', (e, id) => changed(regions.update(String(id), progressTo(e))));
+  ipcMain.handle('regions:remove', (_, id) => changed(Promise.resolve().then(() => regions.remove(String(id)))));
   ipcMain.handle('regions:importFile', async (e, path) => {
     if (!DEV) throw new Error('Nur in der Entwicklung verfügbar.');
     let file = typeof path === 'string' ? path : null;
     if (!file) { const r = await dialog.showOpenDialog({ title: 'OSM-Auszug übernehmen', filters: [{ name: 'OSM-Auszug', extensions: ['pbf'] }], properties: ['openFile'] }); file = r.canceled ? null : r.filePaths[0]; }
-    return file ? regions.importFile(file, progressTo(e)) : null;
+    return file ? changed(regions.importFile(file, progressTo(e))) : null;
   });
   ipcMain.handle('app:info', () => ({ dev: DEV, version: app.getVersion() }));
   ipcMain.handle('open:license', () => shell.openExternal(LICENSE_URL));

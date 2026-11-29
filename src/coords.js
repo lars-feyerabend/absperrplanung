@@ -101,5 +101,3 @@ export function parseCoords(text) {
 
 // Google-Maps-Format: "50.757389, 6.159270" (nur das Zahlenformat; die App ruft Google nicht auf)
 export function toGoogle(lat, lon) { return `${lat.toFixed(6)}, ${lon.toFixed(6)}`; }
-// Kartenansicht bei OpenStreetMap Deutschland; entfällt mit dem Umbau nach ADR-0005 (Schritt 4 des Plans)
-export function mapLink(lat, lon) { return `https://karte.openstreetmap.de/#map=18/${lat.toFixed(6)}/${lon.toFixed(6)}`; }

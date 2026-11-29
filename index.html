@@ -25,11 +25,11 @@
     <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</div>
   </div>
   <aside class="panel">
-    <h1>Absperrplanung</h1>
+    <div class="head"><h1>Absperrplanung</h1><button class="btn" id="regbtn" type="button">Regionen</button></div>
     <form class="search" id="searchform" autocomplete="off">
       <div class="inwrap">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <input id="q" type="search" placeholder="Adresse oder Ort, z. B. Theaterplatz 1, Aachen" aria-label="Mittelpunkt suchen">
+        <input id="q" type="search" placeholder="Adresse, Ort oder Koordinaten" aria-label="Mittelpunkt suchen: Adresse, Ort, Dezimalgrad oder UTMREF">
       </div>
       <button class="btn" type="submit">Suchen</button>
     </form>
@@ -84,9 +84,22 @@
     <button class="primary" id="print" type="button">Postenliste erzeugen</button>
     <label class="check"><input type="checkbox" id="withmaps">Je Posten eine Handkarte anhängen (eine DIN-A4-Seite pro Posten)</label>
 
-    <p class="note">Kartendaten: OpenStreetMap, live geladen. Gezählt werden nur in OSM erfasste Wege. Trampelpfade, Grundstückszugänge und offene Flächen fehlen, daher vor Ort prüfen.</p>
+    <p class="note">Kartendaten: OpenStreetMap, über Geofabrik geladen und auf diesem Rechner gespeichert. Gezählt werden nur in OSM erfasste Wege. Trampelpfade, Grundstückszugänge und offene Flächen fehlen, daher vor Ort prüfen.</p>
   </aside>
 </div>
+<dialog id="regdlg" class="regdlg" aria-labelledby="regtitle">
+  <div class="dlghead"><h2 id="regtitle">Regionen</h2><button class="x" id="regclose" type="button" aria-label="Schließen">×</button></div>
+  <p class="dlgnote">Die Kartendaten einer Region kommen einmal von Geofabrik (Karlsruhe) und liegen danach auf diesem Rechner. Beim Planen geht kein Ort nach außen; nur Laden und Aktualisieren brauchen das Internet.</p>
+  <ul class="reglist" id="reglist"></ul>
+  <div class="regprog" id="regprog" hidden><div class="bar"><i></i></div><span></span></div>
+  <p class="regmsg" id="regmsg" aria-live="polite"></p>
+  <h3>Region hinzufügen</h3>
+  <input id="regq" type="search" placeholder="Region suchen, z. B. Köln, Nordrhein-Westfalen, Limburg" aria-label="Region suchen">
+  <nav class="crumbs" id="regcrumbs" aria-label="Ebene"></nav>
+  <ul class="catalog" id="regcat"></ul>
+  <div class="regpick" id="regpick" hidden></div>
+  <button class="btn" id="regimport" type="button" hidden>Auszug aus Datei übernehmen (nur in der Entwicklung)</button>
+</dialog>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

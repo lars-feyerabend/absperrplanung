@@ -140,9 +140,11 @@ async function smallestRegionFor(points) {
     const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).map((pl) => pl.map((ring, i) => ({ hole: i > 0, pts: ring })));
     if (!points.every((p) => polys.some((rings) => inPoly(rings, p.lon, p.lat)))) continue;
     let a = 0; for (const rings of polys) { const ring = rings[0].pts; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]); }
-    if (!best || Math.abs(a) < best.a) best = { a: Math.abs(a), id: f.properties.id, name: f.properties.name };
+    if (!best || Math.abs(a) < best.a) best = { a: Math.abs(a), id: f.properties.id, name: f.properties.name, parent: f.properties.parent };
   }
-  return best && { id: best.id, name: best.name };
+  if (!best) return null;
+  const parent = feats.find((f) => f.properties.id === best.parent)?.properties.name || null;
+  return { id: best.id, name: best.name, parent };
 }
 export async function size(id) {
   const p = (await catalogFull()).find((f) => f.properties.id === id)?.properties; if (!p) return null;
@@ -227,8 +229,9 @@ export function importFile(pbf, onProgress, { updates = null } = {}) {
     if (!existsSync(polyFile)) throw new Error('Umriss fehlt: ' + polyFile);
     copyFileSync(polyFile, join(d, 'region.poly'));
     copyFileSync(pbf, join(d, 'auszug.osm.pbf'));
-    const meta = await buildInto(id, id, join(d, 'auszug.osm.pbf'), onProgress);
-    const region = { id, name: meta.name || id, updates: updates || meta.source.base_url || null, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
+    let name = id; try { name = (await catalogFull()).find((f) => f.properties.id === id)?.properties.name || id; } catch { /* offline: Kennung als Name */ }
+    const meta = await buildInto(id, name, join(d, 'auszug.osm.pbf'), onProgress);
+    const region = { id, name, updates: updates || meta.source.base_url || null, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
     writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
     return region;
   });

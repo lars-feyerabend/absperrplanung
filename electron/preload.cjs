@@ -16,6 +16,11 @@ contextBridge.exposeInMainWorld('absperr', {
   remove: (id) => ipcRenderer.invoke('regions:remove', id),
   importFile: (path) => ipcRenderer.invoke('regions:importFile', path),
   openLicense: () => ipcRenderer.invoke('open:license'),
+  onChanged: (fn) => {
+    const h = () => fn();
+    ipcRenderer.on('regions:changed', h);
+    return () => ipcRenderer.removeListener('regions:changed', h);
+  },
   onProgress: (fn) => {
     const h = (_, p) => fn(p);
     ipcRenderer.on('regions:progress', h);

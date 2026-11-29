@@ -1,77 +1,112 @@
-import { loadArea, geocode, reverse } from './osm.js';
 import { CATS, buildNetwork, plan, total, roadKind } from './plan.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor } from './render.js';
-import { toGoogle, toUTMREF, mapLink } from './coords.js';
+import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
+import { projection } from './osm.js';
+import { loadAreaFromRegions, cellsAround, R_WAYS } from './region.js';
+import { initRegions, DE } from './regions-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('de-DE');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- Einstellungen ----------
-const DEFAULT_CENTER = { lat: 50.7573888, lon: 6.1592696, label: 'THW OV Aachen', sub: 'Eckenerstraße 52, 52078 Aachen' };
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, center: DEFAULT_CENTER, withMaps: false };
+// Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false };
 const KEY = 'absperrplanung-v1';
-try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* leer */ }
+try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
 function save() { try { S.cats = {}; CATS.forEach((c) => { S.cats[c.id] = { on: c.on, per: c.per }; }); localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* egal */ } }
+save(); // überschreibt einen älteren Eintrag, der noch einen Mittelpunkt enthielt
 
-const st = { data: null, net: null, describe: null, posts: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0 };
+const API = window.absperr || null; // Schnittstelle der Electron-App (electron/preload.cjs)
+let regionsUI = null;
+let center = null; // { lat, lon, label, sub }, nur solange die App läuft
+const st = { data: null, net: null, describe: null, posts: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0, proj: projection(51.1657, 10.4515), ovRaw: [], ov: null };
 const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
-// ---------- Laden ----------
-const when = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-function loadingText(s) {
-  let t = `Lade Kartendaten … ${s.elapsed} s`;
-  if (s.active.length) t += `\nFrage ${s.active.join(', ')}`;
-  if (s.errors.length) t += `\n${s.errors.map((e) => `${e.server}: ${e.reason}`).join('\n')}`;
-  return t;
+// ---------- Laden aus den Regionspaketen ----------
+const dateOf = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : 'unbekannt');
+function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : ''; }
+function regionNames(ids) {
+  return regionsUI.regions().filter((r) => ids.includes(r.id)).map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
 }
-function showSource(meta) {
-  const el = $('datasrc');
-  if (!meta) { el.innerHTML = ''; return; }
-  const what = meta.source === 'live' ? `Kartendaten live von ${esc(meta.server)}, ${when(meta.time)}` : `Kartendaten aus dem Zwischenspeicher vom ${when(meta.time)}`;
-  el.innerHTML = `<span>${what}</span><button type="button" class="btn" id="reload">Neu laden</button>`;
-  $('reload').onclick = () => { const c = S.center; setCenter(c.lat, c.lon, c.label, c.sub, { refresh: true }); };
+function nearestAddress(data, max = 60) {
+  let best = null, bd = max;
+  for (const a of data.addr) { const d = Math.hypot(a.x, a.y); if (d < bd && a.street) { bd = d; best = a; } }
+  return best ? `${best.street} ${best.hn}` : '';
 }
-function loadError(e, retry) {
-  const head = e.offline ? 'Keine Internetverbindung, Kartendaten konnten nicht geladen werden.'
-    : e.errors ? 'Kartendaten konnten nicht geladen werden. Alle Overpass-Server sind gerade ausgelastet oder nicht erreichbar.'
-      : 'Kartendaten konnten nicht geladen werden.';
-  const hint = e.offline ? 'Verbindung prüfen und erneut versuchen.' : 'Bitte in ein bis zwei Minuten erneut versuchen.';
-  const details = e.errors ? `<ul class="errlist">${e.errors.map((x) => `<li>${esc(x.server)}: ${esc(x.reason)}</li>`).join('')}</ul>` : `<ul class="errlist"><li>${esc(e.message)}</li></ul>`;
-  const html = `<b>${esc(head)}</b> ${esc(hint)}${e.offline ? '' : details}<button type="button" class="btn">Erneut versuchen</button>`;
-  const el = $('status'); el.className = 'status err'; el.innerHTML = html;
-  el.querySelector('button').onclick = retry;
-  if (!st.data) { // ohne Karte bleibt die Meldung auch über der Karte stehen
-    const L = $('loading'); L.classList.add('on', 'failed');
-    L.innerHTML = `<div>${html}</div>`;
-    L.querySelector('button').onclick = retry;
-  }
+function coverageError(missing) {
+  const el = $('status'); el.className = 'status err';
+  if (missing?.parent && missing.parent !== 'Europe') missing = { ...missing, name: `${missing.name} (${DE[missing.parent] || missing.parent})` };
+  el.innerHTML = '<b>Hier rechnet die App nicht.</b> Der Umkreis um diesen Punkt reicht über die geladenen Regionen hinaus; am Rand würden Wege und damit Posten fehlen. '
+    + (missing ? `Es fehlt die Region „${esc(missing.name)}“.` : 'Bitte die angrenzende Region laden.')
+    + `<button type="button" class="btn">${missing ? `Region „${esc(missing.name)}“ laden` : 'Regionen öffnen'}</button>`;
+  el.querySelector('button').onclick = () => regionsUI.open({ select: missing?.id });
 }
-let loadCtrl = null;
-async function setCenter(lat, lon, label, sub, { refresh = false } = {}) {
+/** Setzt den Mittelpunkt und lädt die Kartendaten darum aus den Regionspaketen. */
+async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
   const seq = ++st.loadSeq;
-  loadCtrl?.abort(); const ctrl = loadCtrl = new AbortController();
-  const L = $('loading'); L.classList.remove('failed'); L.textContent = 'Lade Kartendaten …'; L.classList.add('on'); status('');
+  center = { lat, lon, label, sub: sub || '' };
+  st.proj = projection(lat, lon); projectOverview();
+  Object.assign(st, { data: null, net: null, describe: null, posts: [], cuts: 0, curve: null, best: null, sel: -1 });
+  $('clabel').textContent = label; $('csub').textContent = sub || ''; showSource(''); status(''); hideInfo(); setPlacing(false);
+  renderPanel(); fit();
+  const L = $('loading'); L.className = 'loading on'; L.textContent = 'Lade Kartendaten …';
   try {
-    const data = await loadArea(lat, lon, { signal: ctrl.signal, refresh, onStatus: (s) => { if (seq === st.loadSeq) L.textContent = loadingText(s); } });
+    const cov = await API.coverage(lat, lon, R_WAYS);
+    if (seq !== st.loadSeq) return;
+    if (!cov.covered) { L.className = 'loading'; coverageError(cov.missing); renderPanel(); draw(); return; }
+    const packs = await API.cells(cellsAround(lat, lon));
+    if (seq !== st.loadSeq) return;
+    const names = regionNames(packs.map((p) => p.id));
+    const data = await loadAreaFromRegions(lat, lon, packs.map((p) => async (k) => p.texts[k] || null), { regions: names });
     if (seq !== st.loadSeq) return;
     st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net);
-    S.center = { lat, lon, label, sub: sub || '' }; save();
-    $('clabel').textContent = label; $('csub').textContent = sub || '';
-    showSource(data.meta);
-    if (data.meta.liveError) status(`Aktuelle Kartendaten konnten nicht geladen werden, ${data.meta.liveError.offline ? 'keine Internetverbindung' : 'alle Overpass-Server sind ausgelastet oder nicht erreichbar'}. Angezeigt wird der gespeicherte Stand vom ${when(data.meta.time)}.`, true);
+    if (reverse) { const a = nearestAddress(data); center.sub = a ? `bei ${a}` : toGoogle(lat, lon); $('csub').textContent = center.sub; }
+    showSource(names);
     compute(true); fit();
-    L.classList.remove('on');
+    L.className = 'loading';
   } catch (e) {
-    if (e.name === 'AbortError' || seq !== st.loadSeq) return;
-    L.classList.remove('on');
-    loadError(e, () => setCenter(lat, lon, label, sub, { refresh }));
+    if (seq !== st.loadSeq) return;
+    L.className = 'loading'; status('Die Kartendaten ließen sich nicht lesen: ' + String(e.message || e), true);
   }
+}
+
+// ---------- Übersichtsebene (ADR-0006) ----------
+// Koordinaten liegen als Breite/Länge vor und werden bei jedem neuen Mittelpunkt in dessen Meter umgerechnet.
+function decode(enc) { const out = new Float64Array(enc.length); let a = 0, o = 0; for (let i = 0; i < enc.length; i += 2) { a += enc[i]; o += enc[i + 1]; out[i] = a / 1e7; out[i + 1] = o / 1e7; } return out; }
+async function loadOverview() {
+  const list = await API.overview();
+  st.ovRaw = list.map(({ ov, outline }) => ({
+    roads: ov.roads.map(([hw, e]) => ({ hw, ll: decode(e) })),
+    water: ov.water.map(([k, e]) => ({ k, ll: decode(e) })),
+    places: ov.places.map(([name, kind, a, o]) => ({ name, kind, lat: a / 1e7, lon: o / 1e7 })),
+    outlines: outline.map((ring) => { const ll = new Float64Array(ring.length * 2); ring.forEach(([lon, lat], i) => { ll[i * 2] = lat; ll[i * 2 + 1] = lon; }); return { ll }; }),
+  }));
+  projectOverview();
+}
+function projectOverview() {
+  if (!st.ovRaw.length) { st.ov = null; return; }
+  const P = st.proj, pr = (ll) => { const p = new Float64Array(ll.length); for (let i = 0; i < ll.length; i += 2) { const v = P.toXY(ll[i], ll[i + 1]); p[i] = v.x; p[i + 1] = v.y; } return p; };
+  const ov = { roads: [], water: [], places: [], outlines: [] };
+  for (const r of st.ovRaw) {
+    r.roads.forEach((x) => ov.roads.push({ hw: x.hw, p: pr(x.ll) }));
+    r.water.forEach((x) => ov.water.push({ k: x.k, p: pr(x.ll) }));
+    r.places.forEach((x) => { const v = P.toXY(x.lat, x.lon); ov.places.push({ name: x.name, kind: x.kind, x: v.x, y: v.y }); });
+    r.outlines.forEach((x) => ov.outlines.push({ p: pr(x.ll) }));
+  }
+  const rank = { city: 0, town: 1, suburb: 2, village: 3 };
+  ov.places.sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9));
+  st.ov = ov;
+}
+function overviewCenter() {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const r of st.ovRaw) for (const o of r.outlines) for (let i = 0; i < o.ll.length; i += 2) { a = Math.min(a, o.ll[i]); c = Math.max(c, o.ll[i]); b = Math.min(b, o.ll[i + 1]); d = Math.max(d, o.ll[i + 1]); }
+  return Number.isFinite(a) ? { lat: (a + c) / 2, lon: (b + d) / 2 } : { lat: 51.1657, lon: 10.4515 };
 }
 
 // ---------- Berechnung ----------
@@ -119,7 +154,7 @@ function renderPanel() {
   CATS.forEach((c) => { $('cat-' + c.id).querySelector('[data-k=cnt]').textContent = c.on ? st.posts.filter((p) => p.cat === c).length : '–'; });
   const ul = $('posts'); ul.innerHTML = '';
   $('print').disabled = !st.posts.length;
-  if (!st.posts.length) { ul.innerHTML = `<li class="empty" style="cursor:default">${st.net ? (R ? 'Keine Zugänge im gewählten Radius.' : 'Radius über den Regler einstellen.') : 'Kartendaten werden geladen.'}</li>`; return; }
+  if (!st.posts.length) { ul.innerHTML = `<li class="empty" style="cursor:default">${!center ? 'Noch kein Mittelpunkt. Adresse oder Koordinaten suchen oder einen Punkt auf der Karte setzen.' : st.net ? (R ? 'Keine Zugänge im gewählten Radius.' : 'Radius über den Regler einstellen.') : 'Für diesen Punkt liegen noch keine Kartendaten vor.'}</li>`; return; }
   st.posts.forEach((p, i) => {
     const li = document.createElement('li'); li.tabIndex = 0;
     li.innerHTML = `<span class="pnum" style="background:var(--c-${p.cat.id})">${p.n}</span><span class="pname">${esc(p.desc.text)}<small>${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</small></span><span class="pp">${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}</span>`;
@@ -153,18 +188,18 @@ function renderChart() {
   s += `<line x1="${X(S.r)}" x2="${X(S.r)}" y1="${CH.pt}" y2="${Y(0)}" style="stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2"/><circle cx="${X(S.r)}" cy="${Y(cur.total)}" r="4" style="fill:var(--thw);stroke:var(--panel);stroke-width:2"/>`;
   el.innerHTML = s;
 }
-function select(i, center) {
+function select(i, focus) {
   st.sel = i;
   const lis = $('posts').children; for (let k = 0; k < lis.length; k++) lis[k].classList.toggle('sel', k === i);
   if (i < 0) { hideInfo(); draw(); return; }
   const p = st.posts[i];
-  if (lis[i] && !center) lis[i].scrollIntoView({ block: 'nearest' });
+  if (lis[i] && !focus) lis[i].scrollIntoView({ block: 'nearest' });
   const info = $('info');
   info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</span><br>Besetzung: ${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}<br>`
-    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span><br><a href="${mapLink(p.lat, p.lon)}" target="_blank" rel="noopener">Auf karte.openstreetmap.de zeigen</a>`;
+    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`;
   info.querySelector('.x').addEventListener('click', () => select(-1));
   info.classList.add('on');
-  if (center) { view.cx = p.x; view.cy = p.y; if (view.s < 1.2) view.s = 1.5; }
+  if (focus) { view.cx = p.x; view.cy = p.y; if (view.s < 1.2) view.s = 1.5; }
   draw();
 }
 function hideInfo() { $('info').classList.remove('on'); }
@@ -176,11 +211,19 @@ let dpr = 1, W = 0, H = 0, pal = paletteFromCSS();
 function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H = wrap.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); draw(); }
 // Rand für die Knopfleiste rechts (40 px + 12 px Abstand), beidseitig, damit der Mittelpunkt mittig bleibt
 const FIT_PAD_X = 56, FIT_PAD_Y = 12;
-function fit() { const R = Math.max(S.r, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); draw(); }
+function fit() {
+  if (center) { const R = Math.max(S.r, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); }
+  else if (st.ov?.outlines.length && W) { // ohne Mittelpunkt: alle geladenen Regionen
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const o of st.ov.outlines) for (let i = 0; i < o.p.length; i += 2) { a = Math.min(a, o.p[i]); c = Math.max(c, o.p[i]); b = Math.min(b, o.p[i + 1]); d = Math.max(d, o.p[i + 1]); }
+    view.cx = (a + c) / 2; view.cy = (b + d) / 2; view.s = Math.max(0.002, Math.min((W - 2 * FIT_PAD_X) / (c - a), (H - 2 * FIT_PAD_Y) / (d - b)));
+  }
+  draw();
+}
 function draw() {
   if (!W) return;
-  renderMap(ctx, W, H, dpr, view, st.data, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true });
-  const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
+  renderMap(ctx, W, H, dpr, view, st.data, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true, overview: st.ov, center: !!center });
+  const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
 let rafD = 0; const reqDraw = () => { cancelAnimationFrame(rafD); rafD = requestAnimationFrame(draw); };
@@ -198,17 +241,16 @@ cv.addEventListener('pointerup', (e) => { const tapped = Object.keys(pointers).l
 cv.addEventListener('pointercancel', (e) => { delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag'); });
 function pdist() { const v = Object.values(pointers); return Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y); }
 function pmid() { const v = Object.values(pointers), r = cv.getBoundingClientRect(); return { x: (v[0].x + v[1].x) / 2 - r.left, y: (v[0].y + v[1].y) / 2 - r.top }; }
-function zoomAt(px, py, f) { const ns = Math.min(8, Math.max(0.1, view.s * f)); const wx = (px - W / 2) / view.s + view.cx, wy = (py - H / 2) / view.s + view.cy; view.s = ns; view.cx = wx - (px - W / 2) / view.s; view.cy = wy - (py - H / 2) / view.s; }
+function zoomAt(px, py, f) { const ns = Math.min(8, Math.max(0.002, view.s * f)); const wx = (px - W / 2) / view.s + view.cx, wy = (py - H / 2) / view.s + view.cy; view.s = ns; view.cx = wx - (px - W / 2) / view.s; view.cy = wy - (py - H / 2) / view.s; }
 cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015)); reqDraw(); }, { passive: false });
 async function tap(e) {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (placing) {
+    if (!st.ov && !st.data) return;
     setPlacing(false);
-    if (!st.data) return;
     const wx = (x - W / 2) / view.s + view.cx, wy = (y - H / 2) / view.s + view.cy;
-    const [lat, lon] = st.data.proj.toLL(wx, wy);
-    const addr = await reverse(lat, lon);
-    setCenter(lat, lon, 'Gesetzter Punkt', addr ? 'bei ' + addr : toGoogle(lat, lon));
+    const [lat, lon] = st.proj.toLL(wx, wy);
+    setCenter(lat, lon, 'Gesetzter Punkt', '', { reverse: true });
     return;
   }
   let best = -1, bd = 22 * 22;
@@ -222,15 +264,21 @@ $('zin').onclick = () => { zoomAt(W / 2, H / 2, 1.5); draw(); };
 $('zout').onclick = () => { zoomAt(W / 2, H / 2, 1 / 1.5); draw(); };
 $('fit').onclick = fit;
 
-// ---------- Suche ----------
+// ---------- Suche (offline im Suchindex, ADR-0006) ----------
 let results = [];
 $('searchform').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const q = $('q').value.trim(); if (q.length < 3) return;
-  const ul = $('sugg'); ul.innerHTML = '<li style="cursor:default">Suche …</li>'; ul.classList.add('on');
-  try { results = await geocode(q, S.center); } catch { results = []; ul.innerHTML = '<li style="cursor:default">Suche fehlgeschlagen. Bitte erneut versuchen.</li>'; return; }
+  const q = $('q').value.trim(); if (q.length < 2) return;
+  const ul = $('sugg');
+  const c = parseCoords(q);
+  if (c) { ul.classList.remove('on'); $('q').value = ''; setCenter(c.lat, c.lon, 'Koordinaten', `${toGoogle(c.lat, c.lon)} · UTMREF ${toUTMREF(c.lat, c.lon)}`); return; }
+  ul.classList.add('on');
+  if (!API || !regionsUI.regions().length) { ul.innerHTML = '<li style="cursor:default">Für die Suche zuerst eine Region laden.</li>'; return; }
+  ul.innerHTML = '<li style="cursor:default">Suche …</li>';
+  const near = center || (() => { const [lat, lon] = st.proj.toLL(view.cx, view.cy); return { lat, lon }; })();
+  try { results = await API.search(q, { lat: near.lat, lon: near.lon }); } catch { results = []; ul.innerHTML = '<li style="cursor:default">Die Suche hat nicht geklappt. Bitte erneut versuchen.</li>'; return; }
   ul.innerHTML = '';
-  if (!results.length) { ul.innerHTML = '<li style="cursor:default">Keine Treffer.</li>'; return; }
+  if (!results.length) { ul.innerHTML = '<li style="cursor:default">Keine Treffer in den geladenen Regionen.</li>'; return; }
   results.forEach((r) => {
     const li = document.createElement('li'); li.setAttribute('role', 'option'); li.tabIndex = 0;
     li.innerHTML = `${esc(r.label)}<small>${esc(r.sub)}</small>`;
@@ -258,7 +306,7 @@ $('bthelp').addEventListener('click', (e) => { e.preventDefault(); const t = $('
 $('withmaps').checked = !!S.withMaps; $('withmaps').addEventListener('change', (e) => { S.withMaps = e.target.checked; save(); });
 $('print').addEventListener('click', () => {
   if (!st.posts.length) return;
-  openPrintWindow({ posts: st.posts, data: st.data, center: S.center, R: S.r, tol: S.tol, withMaps: S.withMaps });
+  openPrintWindow({ posts: st.posts, data: st.data, center, R: S.r, tol: S.tol, withMaps: S.withMaps });
 });
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -267,8 +315,32 @@ mq.addEventListener?.('change', onScheme);
 window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(wrap);
 
+// ---------- Start: ohne vorbelegten Ort (ADR-0006) ----------
+function startHint() {
+  const L = $('loading');
+  if (!regionsUI.regions().length) {
+    L.className = 'loading on failed';
+    L.innerHTML = '<div><b>Noch keine Region geladen.</b> Für die Planung braucht die App die Kartendaten der Gegend, etwa den Regierungsbezirk Köln. Sie werden einmal von Geofabrik geladen und liegen danach auf diesem Rechner; beim Planen geht kein Ort nach außen.<button type="button" class="btn">Region laden</button></div>';
+    L.querySelector('button').onclick = () => regionsUI.open();
+  } else if (!center) { L.className = 'loading'; setPlacing(true); }
+}
+async function regionsChanged() {
+  await loadOverview();
+  if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
+  else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub);
+  else { $('loading').className = 'loading'; draw(); }
+}
+
 buildCatTable(); applyModeUI(); resize(); renderPanel();
-$('clabel').textContent = S.center.label; $('csub').textContent = S.center.sub || '';
-setCenter(S.center.lat, S.center.lon, S.center.label, S.center.sub);
+$('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = 'Adresse oder Koordinaten suchen oder einen Punkt auf der Karte setzen';
+if (!API) {
+  const L = $('loading'); L.className = 'loading on failed';
+  L.innerHTML = '<div><b>Die Absperrplanung läuft als App.</b> Ohne die App hat diese Seite keine Kartendaten. Wie man sie startet, steht im README.</div>';
+} else {
+  regionsUI = initRegions({ api: API, onChange: regionsChanged });
+  $('regbtn').onclick = () => regionsUI.open();
+  regionsUI.refresh().then(regionsChanged);
+  API.onChanged(() => regionsUI.refresh().then(regionsChanged));
+}
 document.fonts?.ready.then(draw);
 export { catColor };
