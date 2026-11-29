@@ -10,7 +10,7 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | [0002](0002-overpass-gestaffelt-mit-zwischenspeicher.md) | Overpass gestaffelt abfragen, unvollständige Antworten verwerfen, Antworten zwischenspeichern | Angenommen, Serverliste und Staffelzeit ersetzt durch ADR-0003 | 15.11.2026 |
 | [0003](0003-nur-dienste-aus-der-eu.md) | Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland | Angenommen, Lizenzlink bleibt (Nachtrag 15.11.), Großbritannien zugelassen (Nachtrag 29.11.) | 15.11.2026 |
 | [0004](0004-kosten-je-kreuzung-und-ausbuchtungen.md) | Kosten je Kreuzung statt je Wegabschnitt, Kreuzungsbereiche, Ausbuchtungen ohne Ausgang | Angenommen, Grenzwerte zur Prüfung | 15.11.2026 |
-| [0005](0005-offline-first-electron-mit-geofabrik-und-osmium.md) | Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium | Angenommen, Paketformat offen, Umbau steht aus | 29.11.2026 |
+| [0005](0005-offline-first-electron-mit-geofabrik-und-osmium.md) | Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium | Angenommen, Paketformat festgelegt, Umbau läuft | 29.11.2026 |
 | [0006](0006-start-ohne-ort-und-koordinaten-eingabe.md) | Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe | Angenommen, Umsetzung mit ADR-0005 | 29.11.2026 |
 
 ## Neue Einträge

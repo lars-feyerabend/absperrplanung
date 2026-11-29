@@ -12,9 +12,13 @@ export const CELL_DLAT = 0.04, CELL_DLON = 0.06; // muss zu tools/region-build.m
 export const R_WAYS = 1700, R_NEAR = 1400, R_MARGIN = 10;
 const NATURAL = /^(wood|water)$/, WATERWAY = /^(river|stream|canal)$/, RAIL = /^(rail|light_rail|tram)$/;
 
+// Adresspunkte von Gebäuden (Kennung nw…/nr…) liegen am Schwerpunkt. Die frühere Abfrage nahm ein Gebäude
+// schon, wenn sein Umriss den Umkreis berührte; der Zuschlag deckt Gebäude bis etwa 200 m Ausdehnung ab.
+const R_BUILDING_ADDR = 100;
+
 // Radius, bis zu dem ein Objekt mit diesen Merkmalen aufgenommen wird; 0 heißt gar nicht.
-function radiusFor(tags, isNode) {
-  if (isNode) return tags['addr:housenumber'] || (tags.name && tags.amenity) ? R_NEAR : 0;
+function radiusFor(tags, isNode, id) {
+  if (isNode) return tags['addr:housenumber'] || (tags.name && tags.amenity) ? R_NEAR + (/^n[wr]/.test(id) ? R_BUILDING_ADDR : 0) : 0;
   let r = 0;
   if (tags.building) r = R_NEAR;
   if (tags.highway || tags.landuse || NATURAL.test(tags.natural || '') || tags.leisure === 'park' || WATERWAY.test(tags.waterway || '') || RAIL.test(tags.railway || '')) r = R_WAYS;
@@ -51,7 +55,7 @@ export async function collectElements(lat, lon, readers) {
         const id = line.slice(0, line.indexOf('\t'));
         if (seen.has(id)) continue;
         const { tags, pts: geometry } = decodeLine(line);
-        const isNode = id[0] === 'n', r = radiusFor(tags, isNode);
+        const isNode = id[0] === 'n', r = radiusFor(tags, isNode, id);
         if (!r || !geometry.length) continue;
         const r2 = (r + R_MARGIN) ** 2;
         if (isNode) {

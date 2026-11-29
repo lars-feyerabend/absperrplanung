@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "test": "node test/dichtheit.mjs"
+    "test": "node test/dichtheit.mjs && node test/koordinaten.mjs && node test/region.mjs",
+    "region": "node tools/region-build.mjs"
   },
   "engines": { "node": ">=18" }
 }

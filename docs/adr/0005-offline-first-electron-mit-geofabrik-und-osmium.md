@@ -1,6 +1,6 @@
 # ADR-0005: Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium
 
-- **Status:** Angenommen; offen ist nur noch das Paketformat (siehe „Offen“), Umbau steht aus
+- **Status:** Angenommen; Paketformat gemessen und festgelegt (Nachtrag 29.11.2026), Umbau läuft auf dem Branch `offline-electron`
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer (offline-first, Electron, kein lokales Hosting, Kartendaten direkt von Geofabrik mit beigelegtem osmium); Varianten, Messungen und Abwägung von Claude
 - **Quelle:** Sitzung vom 29.11.2026; Messungen im Browser der Vorschau und mit osmium-tool 1.19.1 am Auszug Regierungsbezirk Köln (Geofabrik, Stand 28.11.2026, 21:20 UTC)
@@ -66,6 +66,14 @@ Die Gebäude allein haben 99 MB. 1,03 Millionen Gebäude im Regierungsbezirk tra
 - Geofabrik kommt mit dem Umbau in die Liste „Externe Dienste“ im README.
 - Releases, Build-Pipeline und Signatur sind Deployment und geschehen nur nach Freigabe des Maintainers.
 
-## Offen
+## Nachtrag 29.11.2026: Paketformat, gemessen
 
-- Das Format des App-Pakets und die Laufzeit des Umbaus auf dem Notebook; beides ist nicht gemessen.
+Die Probe (Schritt 0 des Umbauplans) hat das Format festgelegt; Code in `tools/region-build.mjs`, `src/regionformat.js` und `src/region.js`.
+
+- **Aufbau:** `osmium tags-filter` mit denselben Merkmalen wie die frühere Overpass-Abfrage, dann `osmium export` (jeder Weg genau einmal als Linie, Multipolygone als Flächen). Ein Skript verteilt die Objekte auf Zellen von etwa 4 × 4 km und legt eine Übersichtsebene und einen Suchindex an. Alles ist brotli-komprimiert.
+- **Genauigkeit:** Straßen, Bahn, Gewässerlinien und Knoten bleiben auf 1e-7 Grad wie in OSM, damit gemeinsame Knoten gemeinsam bleiben. Gebäude und Flächen stehen auf 1e-6 Grad (etwa 10 cm), leicht vereinfacht (Gebäude 0,3 m, Flächen 1 m). Gebäudeadressen sind eigene Punkte am Schwerpunkt des vollen Umrisses, damit die Vereinfachung keine Hausnummer verschiebt.
+- **Gemessen am Regierungsbezirk Köln** (Auszug vom 28.11.2026): Zellen 116 MB, Übersicht 1,6 MB, Suchindex 5,7 MB; Aufbau 65 s; Laden um den OV Aachen 136 ms (Node, lokale Platte). Erste Fassung mit gzip und 2 × 2 km: 194 MB.
+- **Abgleich mit den Overpass-Daten vom 15.11.2026:** keine Straße und kein Gebäude fehlt, die Posten sind über alle 101 Radien gleich, alle 143 Ortsbeschreibungen gleich, der Dichtheitstest findet kein Leck. Gefunden und behoben wurden dabei zwei Ursachen fehlender Wege: geschlossene Wege mit `area=yes`, die osmium nur als Fläche liefert, und Wege 1 bis 3 m hinter der Grenze von 1,7 km (Overpass misst auf der Kugel; der Lader nimmt 10 m Zuschlag).
+- **Rohauszug bleibt** (Maintainer, 29.11.2026): Die App behält den Auszug von Geofabrik (Köln 226 MB), damit eine Aktualisierung nur die täglichen Änderungsdateien laden muss (Köln etwa 0,15 MB je Tag). Platzbedarf je Regierungsbezirk damit etwa 350 MB. `osmium apply-changes` brauchte für eine Tagesänderung 3 s; danach baut die App das Paket vollständig neu. Die Nummer der letzten Änderung führt die App in `meta.json`, weil sie nach dem Einspielen nicht mehr im Auszug steht.
+- **Verworfen:** Lange Wege über Zellgrenzen zu entdoppeln brächte noch etwa 10 %, macht Bauskript und Lader aber deutlich komplizierter. Nur einen gefilterten Auszug zu behalten spart 38 MB, kann aber bei neuen Wegen Lücken erzeugen.
+- **osmium unter Windows** ist nach Recherche machbar: conda-forge bietet osmium-tool 1.19.1 für Windows x64, und das CI des osmium-Projekts baut unter Windows x64 und arm64 mit vcpkg. Getestet ist das nicht.

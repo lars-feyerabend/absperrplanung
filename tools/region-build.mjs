@@ -30,7 +30,11 @@ const FILTER = [
   'w/waterway=river,stream,canal', 'w/railway=rail,light_rail,tram',
   'n/addr:housenumber', 'n/amenity', 'n/place',
   'r/building', 'r/landuse', 'r/natural=wood,water', 'r/leisure=park',
+  'w/amenity', 'r/amenity', // nur für die Suche (Krankenhaus, Schule, Kirche als Fläche), nicht für die Zellen
 ];
+// Was in die Zellen kommt: dieselben Wege und Flächen wie bei der früheren Overpass-Abfrage
+const FOR_CELLS = (t) => !!(t.highway || t.building || t.landuse || /^(wood|water)$/.test(t.natural || '') || t.leisure === 'park'
+  || /^(river|stream|canal)$/.test(t.waterway || '') || /^(rail|light_rail|tram)$/.test(t.railway || ''));
 // Jeder Weg genau einmal als Linie (auch geschlossene), Multipolygon-Relationen als Fläche.
 const EXPORT_CONFIG = { attributes: { type: true, id: true }, linear_tags: true, area_tags: false, include_tags: TAG_KEYS };
 // Vereinfachung der Umrisse in Metern: Gebäude fein, große Flächen gröber. Straßen bleiben unverändert.
@@ -168,13 +172,17 @@ export async function buildRegion({ pbf, out, osmium = process.env.OSMIUM_PATH |
     rings.forEach((coords, n) => {
       if (coords.length < 2) return;
       const rid = isRel ? `${oid}.${n}` : oid, b = bbox(coords);
+      if (tags.name && tags.amenity && n === 0) { const c = centroid(coords); count.poi++; search.poi.push([tags.name, tags.amenity, q7(c[1]), q7(c[0])]); }
+      if (!FOR_CELLS(tags)) return;
       grow(b);
       // Die Adresse eines Gebäudes wird ein eigener Punkt am Schwerpunkt des vollen Umrisses (Kennung n + Weg-Kennung).
       // So verschiebt die Vereinfachung des Umrisses die Adresse nicht, und die Ortsbeschreibung bleibt wie bei Overpass.
+      // Nur bei Gebäuden: Eine große Fläche mit Adresse (etwa ein Gewerbegebiet) bliebe sonst mit ihrem fernen
+      // Schwerpunkt außerhalb des Umkreises, obwohl die frühere Abfrage sie über ihren Rand mitlieferte.
       let own = tags;
-      if (tags['addr:housenumber'] && !tags.highway) {
-        const c = centroid(coords); addAddr(tags, c[0], c[1]);
-        const at = {}; own = {};
+      if (tags['addr:housenumber'] && !tags.highway) { const c = centroid(coords); addAddr(tags, c[0], c[1]); }
+      if (tags['addr:housenumber'] && tags.building && !tags.highway) {
+        const c = centroid(coords), at = {}; own = {};
         for (const [k, v] of Object.entries(tags)) (k.startsWith('addr:') ? at : own)[k] = v;
         put([cellKey(c[1], c[0])], encodeLine('n' + rid, at, [c]) + '\n');
       }
