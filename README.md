@@ -1,53 +1,76 @@
 # Absperrplanung
 
-Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege in das Gebiet führen, wie viele Absperrposten nötig sind und wie viel Personal das braucht. Umgekehrt lässt sich berechnen, welcher Radius mit vorhandenem Personal absperrbar ist.
+Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege in das Gebiet führen, wie viele Absperrposten nötig sind und wie viel Personal das braucht. Umgekehrt lässt sich berechnen, welcher Radius mit vorhandenem Personal absperrbar ist. Gedacht ist die App für das THW und andere Hilfsorganisationen, etwa für Ausbildung und Einsatzplanung.
 
-## Starten
+**Die App arbeitet offline.** Sie lädt die Kartendaten einer Region einmal von Geofabrik und rechnet danach ohne jede Anfrage nach außen. Der Einsatzort verlässt den Rechner nicht (ADR-0005). Lizenz: EUPL-1.2 (`LICENSE`); Bestandteile anderer stehen in `THIRD-PARTY-NOTICES.md`.
+
+## Die App benutzen
+
+1. **Herunterladen:** Die fertigen Builds für macOS, Windows und Linux erscheinen unter „Releases“ im Repository. ⚠️ Stand 29.11.2026 gibt es noch keinen Release; bis dahin bitte selbst bauen (unten).
+2. **Erster Start:** Die Builds sind nicht signiert (ADR-0005, Entscheidung 8). Das Betriebssystem fragt deshalb beim ersten Start nach:
+   - **macOS:** Die App lässt sich zunächst nicht öffnen. In den Systemeinstellungen unter „Datenschutz & Sicherheit“ erscheint ein Hinweis auf die Absperrplanung; dort „Trotzdem öffnen“ wählen und bestätigen.
+   - **Windows:** Es erscheint „Der Computer wurde durch Windows geschützt“. Auf „Weitere Informationen“ klicken, dann auf „Trotzdem ausführen“.
+   - **Linux:** Die Datei ausführbar machen und starten.
+   Bilder dieser Schritte kommen mit dem ersten Release dazu.
+3. **Region laden:** Beim ersten Start bittet die App, eine Region zu laden. Im Dialog „Regionen“ eine Region wählen, etwa Deutschland › Nordrhein-Westfalen › Regierungsbezirk Köln, und „Laden“ drücken. Die App lädt den Auszug von Geofabrik (Köln: 226 MB) und bereitet ihn auf (etwa eine Minute). Auf dem Rechner bleiben dafür rund 350 MB je Regierungsbezirk.
+4. **Planen:** Adresse, Ort oder Koordinaten suchen oder in der Übersichtskarte einen Punkt setzen. Koordinaten gehen als Dezimalgrad wie bei Google Maps („50.757389, 6.159270“) oder als UTMREF („32U LB 12345 67890“). Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht und nennt die Region, die fehlt (ADR-0006).
+5. **Aktualisieren:** Im Dialog „Regionen“ bei der Region „Aktualisieren“ drücken. Die App lädt nur die täglichen Änderungsdateien (Köln etwa 0,15 MB je Tag) und baut das Paket neu auf.
+
+Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mittelpunkt. Nach dem Schließen ist kein Einsatzort mehr auf dem Gerät gespeichert.
+
+## Selbst bauen und entwickeln
+
+Voraussetzungen: Node 18 oder neuer, Git und osmium-tool.
 
 ```bash
-npm run dev        # oder: node server.mjs 5173
+brew install osmium-tool        # macOS; Linux: Paket osmium-tool; Windows: conda-forge (osmium-tool)
+npm install                     # lädt Electron (einzige Abhängigkeit, nur für die Entwicklung)
+npm run app                     # startet die App
 ```
 
-Dann http://localhost:5173 öffnen. Es gibt keine Abhängigkeiten, Node 18 oder neuer reicht.
+Die App sucht osmium in dieser Reihenfolge: Umgebungsvariable `OSMIUM_PATH`, im fertigen Build unter `resources/bin/<plattform>-<arch>/`, dann `/opt/homebrew/bin` und `/usr/local/bin`, zuletzt im Suchpfad. Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`).
+
+In der Entwicklung bietet der Dialog „Regionen“ zusätzlich „Auszug aus Datei übernehmen“: Ein schon vorhandener Auszug (`…-latest.osm.pbf` mit der passenden `.poly`-Datei daneben) wird ohne Download übernommen. So muss Geofabrik nicht bei jedem Versuch neu liefern.
+
+Ein Regionspaket lässt sich auch ohne App bauen:
 
 ```bash
-npm test           # prüft mit gespeicherten Daten um den OV Aachen, ob jede Absperrlinie dicht ist
+npm run region -- --pbf koeln-regbez-latest.osm.pbf --out paket-koeln
 ```
 
-Die Druckansicht lässt sich kopflos als PDF erzeugen, bei laufender Vorschau: `node test/druck-blink.mjs` (Microsoft Edge, also dieselbe Druck-Engine wie Chrome; mit `CHROME=<Pfad>` Google Chrome) und `node test/druck-firefox.mjs`. Erwartet sind bei 300 m um den OV 13 A4-Seiten: zwei für die Postenliste und je eine Handkarte. Geprüft am 15.11.2026 mit Edge und Firefox 159: jede Handkarte genau eine Seite, Tabellenzeilen nicht getrennt, Barlow eingebettet.
+### Tests
+
+```bash
+npm test                        # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader und Suche
+REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
+REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
+```
+
+`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, das Druckfenster mit Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test braucht macOS und läuft in Claude Code nur außerhalb der Sandbox.
 
 ## Externe Dienste
 
 🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU oder in Großbritannien sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu anderen Ländern sind ausgeschlossen. Festgelegt vom Maintainer am 15.11.2026 für die EU, am 29.11.2026 um Großbritannien erweitert (ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.
 
-⚠️ **Noch nicht entschieden:** Dienste mit Betreiber in der EU oder in Großbritannien, die über das Netz eines Anbieters aus den USA ausgeliefert werden. Beispiele sind die Kartenkacheln von `tile.openstreetmap.org` und von CARTO, beide über Fastly (geprüft am 29.11.2026 an den Antwortköpfen, Auslieferung aus Frankfurt). Solche Dienste sind bis zu einer Entscheidung nicht im Einsatz.
+⚠️ **Noch nicht entschieden:** Dienste mit Betreiber in der EU oder in Großbritannien, die über das Netz eines Anbieters aus den USA ausgeliefert werden (etwa Fastly). Solche Dienste sind bis zu einer Entscheidung nicht im Einsatz.
 
 | Dienst | Wofür | Betreiber | Server | Adresse im Code |
 |---|---|---|---|---|
-| Overpass API | Kartendaten (Wege, Gebäude, Adressen), 1. Wahl | FOSSGIS e.V., Deutschland | Hetzner, Deutschland | `https://z.overpass-api.de/api/interpreter` |
-| Overpass API | Kartendaten, 2. Wahl | FOSSGIS e.V., Deutschland | Hetzner, Finnland | `https://lz4.overpass-api.de/api/interpreter` |
-| Overpass API | Kartendaten, 3. Wahl | Private.coffee, Verein in Graz, Österreich (ZVR 1758485319) | Alwyzon, Österreich | `https://overpass.private.coffee/api/interpreter` |
-| Photon | Adresssuche und Adresse zu einem gesetzten Punkt | komoot GmbH, Potsdam, Deutschland | Hetzner, Deutschland | `https://photon.komoot.io` |
-| Karte OpenStreetMap Deutschland | Link „Auf karte.openstreetmap.de zeigen“ im Infofenster eines Postens; wird nur beim Klick geöffnet | FOSSGIS e.V., Deutschland | Hetzner, Deutschland | `https://karte.openstreetmap.de` |
+| Geofabrik Download | Regionsverzeichnis, Auszüge, Umrisse, tägliche Änderungsdateien; nur beim Laden und Aktualisieren einer Region und für den Vorschlag einer fehlenden Region | Geofabrik GmbH, Karlsruhe, Deutschland | Hetzner, Finnland | `https://download.geofabrik.de` (`electron/regions.mjs`) |
 
-Serverstandorte geprüft am 15.11.2026 über die IP-Adressen und die RIPE-Datenbank.
+Serverstandort geprüft am 29.11.2026 über die IP-Adressen und die RIPE-Datenbank. An Geofabrik geht dabei nur, welche Region geladen wird, nie ein Mittelpunkt.
 
-**Nicht verwendet:** keine Schriftdienste (Barlow liegt unter `fonts/` im Repository, Lizenz SIL OFL 1.1 in `fonts/OFL.txt`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps, die App ruft Google nicht auf), keine Analyse- oder Werbedienste, keine Kachelserver (die Karte zeichnet die App selbst).
+**Wie das abgesichert ist:** Die Oberfläche läuft über ein eigenes Protokoll (`app://`) mit einer Content-Security-Policy, die keine fremden Adressen erlaubt. Zusätzlich bricht der Hauptprozess jede Anfrage der Oberfläche ab, die nicht zur App gehört, und schreibt sie in `netzsperre.log` im Datenordner. Nur der Hauptprozess spricht mit dem Netz, und nur mit `download.geofabrik.de`. Die App hat keinen automatischen Updater und keine Rechtschreibprüfung (die Wörterbücher kämen sonst von Google).
 
-**Lizenzlink:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Am 15.11.2026 blieb er als einzige Ausnahme; seit dem 29.11.2026 fällt er unter die Regel oben (ADR-0003).
+**Nicht verwendet:** kein Overpass und kein Photon mehr (bis 29.11.2026 im Einsatz, ADR-0002, ADR-0003), keine Kachelserver (die Karte zeichnet die App selbst), keine Schriftdienste (Barlow liegt unter `fonts/`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps), keine Analyse- oder Werbedienste.
 
-Die Kartendaten selbst stammen aus OpenStreetMap, einem weltweiten Gemeinschaftsprojekt; die App bezieht sie ausschließlich über die Server oben.
+**Lizenzlink:** Der Hinweis „© OpenStreetMap-Mitwirkende, ODbL“ auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright` (OpenStreetMap Foundation, Großbritannien). Ein Klick öffnet den Browser des Systems; die App selbst lädt von dort nichts. Es ist die einzige Adresse, die sie so öffnen darf.
+
+**Für die Entwicklung**, nicht für die laufende App: npm und GitHub (USA) liefern Electron beim `npm install`; die Releases sollen auf GitHub erscheinen. Ein Download der App verrät nichts über einen Einsatz.
 
 ## Datenquellen
 
-- Kartendaten live über die Overpass-API (OpenStreetMap), Umkreis 1,7 km um den Mittelpunkt
-- Adresssuche und Rückwärtssuche über Photon
-
-Beide Dienste sind kostenlos, aber begrenzt.
-
-**Geplant (ADR-0005, beschlossen am 29.11.2026):** Die App wird zu einer Electron-Anwendung, die offline arbeitet. Sie lädt die Kartendaten einer Region einmal von Geofabrik, hält sie mit deren Änderungsdateien aktuell und schickt danach keine Anfrage mehr nach außen. Bis zum Umbau gilt der Stand oben.
-
-Die App fragt die Overpass-Server gestaffelt: Scheitert einer, kommt sofort der nächste; antwortet einer nicht binnen 25 s, läuft der nächste zusätzlich. Antworten mit Fehlerhinweis (Zeit- oder Speicherüberschreitung) gelten als unvollständig und werden verworfen. Jede Antwort landet komprimiert in einem Zwischenspeicher im Browser (IndexedDB, die letzten sechs Mittelpunkte); ist sie jünger als sieben Tage, lädt die App beim nächsten Mal ohne Abfrage. „Neu laden“ unter dem Mittelpunkt holt frische Daten. Einzelheiten in `docs/adr/0002-overpass-gestaffelt-mit-zwischenspeicher.md`.
+Die Kartendaten stammen aus OpenStreetMap, als Auszug von Geofabrik. Die App filtert mit osmium dieselben Merkmale, die früher die Overpass-Abfrage holte (Straßen und Wege, Gebäude, Landnutzung, Wasser, Bahn, Adressen, benannte Einrichtungen), und legt sie als Regionspaket ab: Zellen von etwa 4 × 4 km, eine Übersichtsebene und einen Suchindex (`tools/region-build.mjs`, Format in `src/regionformat.js`, Messungen in ADR-0005). Um einen Mittelpunkt liest sie die Zellen im früheren Umkreis (Wege 1,7 km, Gebäude und Adressen 1,4 km). Der Abgleich mit der Overpass-Abfrage vom 15.11.2026 ergab dieselben Posten über alle Radien und dieselben Ortsbeschreibungen.
 
 ## Wie die Posten bestimmt werden
 
@@ -67,13 +90,22 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 
 ## Aufbau
 
-- `src/osm.js` Laden von Overpass und Photon, Projektion in lokale Meter
-- `src/cache.js` Zwischenspeicher der Overpass-Antworten (IndexedDB)
+- `electron/main.mjs` Hauptprozess: Fenster, Protokoll `app://`, Netzsperre, Druckfenster
+- `electron/preload.cjs` Schnittstelle `window.absperr` zwischen Oberfläche und Hauptprozess
+- `electron/regions.mjs` Regionen: Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
+- `electron/worker.mjs` Hintergrundprozess für osmium und den Aufbau
+- `tools/region-build.mjs` baut das Regionspaket aus einem Auszug
+- `src/regionformat.js` Zeilenformat der Zellen
+- `src/region.js` liest die Daten um einen Mittelpunkt aus den Zellen
+- `src/search.js` Offline-Suche nach Adresse, Straße, Ort und Einrichtung
+- `src/coverage.js` Umrisse der Regionen, Prüfung des Umkreises
+- `src/osm.js` Projektion in lokale Meter, Aufbereitung der OSM-Elemente
 - `src/plan.js` Wegenetz, Minimalschnitt, Postenbildung
 - `src/describe.js` Ortsbeschreibung (Straße, Hausnummer, Bezug zur Kreuzung)
-- `src/coords.js` Google-Maps-Format und UTMREF (MGRS, WGS84)
-- `src/render.js` Kartendarstellung auf Canvas
+- `src/coords.js` Google-Maps-Format, UTMREF hin und zurück, Erkennen von Koordinaten
+- `src/render.js` Kartendarstellung auf Canvas, mit Übersichtsebene
 - `src/print.js` Druckansicht mit Postenliste und Handkarten
+- `src/regions-ui.js` Dialog „Regionen“
 - `src/main.js` Oberfläche
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.

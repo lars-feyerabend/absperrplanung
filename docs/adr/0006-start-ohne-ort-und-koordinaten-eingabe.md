@@ -1,6 +1,6 @@
 # ADR-0006: Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe
 
-- **Status:** Angenommen; Umsetzung mit dem Umbau nach ADR-0005
+- **Status:** Angenommen; umgesetzt am 29.11.2026 mit dem Umbau nach ADR-0005
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer, auf Vorschläge von Claude
 - **Quelle:** Sitzung vom 29.11.2026 (offener Punkt „Adresseingabe ohne Startwert“)
