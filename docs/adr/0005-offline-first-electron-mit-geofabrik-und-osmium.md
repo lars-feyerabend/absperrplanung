@@ -1,6 +1,6 @@
 # ADR-0005: Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium
 
-- **Status:** Angenommen; offen ist nur noch das Paketformat (siehe „Offen“), Umbau steht aus
+- **Status:** Angenommen; Paketformat gemessen und festgelegt (Nachtrag 29.11.2026), umgesetzt auf dem Branch `offline-electron`; Build, Signatur und Release stehen aus
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer (offline-first, Electron, kein lokales Hosting, Kartendaten direkt von Geofabrik mit beigelegtem osmium); Varianten, Messungen und Abwägung von Claude
 - **Quelle:** Sitzung vom 29.11.2026; Messungen im Browser der Vorschau und mit osmium-tool 1.19.1 am Auszug Regierungsbezirk Köln (Geofabrik, Stand 28.11.2026, 21:20 UTC)
@@ -43,7 +43,7 @@ Die Gebäude allein haben 99 MB. 1,03 Millionen Gebäude im Regierungsbezirk tra
 6. **Kein Online-Rückfall** (Maintainer, 29.11.2026): Ohne geladene Region plant die App nicht. Overpass (ADR-0002) und Photon (ADR-0003) entfallen mit dem Umbau, auch die Rückwärtssuche zu einem gesetzten Punkt. Grund: Genau dieser Weg schickt den Einsatzort an Dritte, er war am 29.11.2026 unzuverlässig, und ein zweiter Datenweg müsste doppelt gepflegt und getestet werden. Eine ganze Region lässt sich in einem Rutsch laden, etwa NRW, sodass ein Einsatz außerhalb der geladenen Region selten ist.
 7. **Gebäude kommen ins Paket** (Maintainer, 29.11.2026). Den Rohauszug lädt die App ohnehin ganz, die Gebäude kosten also keinen zusätzlichen Download, sondern nur Platz auf der Platte (für den Regierungsbezirk Köln etwa 100 MB nach PBF gemessen) und etwas Umbau- und Zeichenzeit. Sie erleichtern die Orientierung am Bildschirm und auf den Handkarten. In der Übersichtskarte blendet der Renderer sie aus.
 8. **Erst unsigniert** (Maintainer, 29.11.2026): Die ersten Builds erscheinen ohne Signatur. Das README erklärt mit Bildern, wie man die App unter macOS und Windows beim ersten Start freigibt. Eine Signatur lohnt sich erst, wenn der dritte Nutzungsweg wirklich kommt; dann entscheidet der Maintainer über die Kosten (nach Claudes Stand etwa 99 USD im Jahr für Apple, für Windows je nach Zertifikat etwa 10 USD im Monat bis einige hundert Euro im Jahr, nicht geprüft). Ohne Signatur gibt es auf dem Mac keine automatischen Updates.
-9. **Lizenz EUPL-1.2** (Maintainer, 29.11.2026): Wer die App verändert und weitergibt, muss den Code offenlegen. Die EUPL hat eine amtliche deutsche Fassung und ist mit der GPL verträglich. osmium-tool (GPL-3.0-or-later) und Barlow (SIL OFL 1.1) behalten ihre Lizenzen; ihre Lizenztexte liegen der App bei. Rechtlich geprüft ist das nicht.
+9. **Lizenz EUPL-1.2** (Maintainer, 29.11.2026): Wer die App verändert und weitergibt, muss den Code offenlegen. Die EUPL hat eine amtliche deutsche Fassung und ist mit der GPL verträglich. osmium-tool (GPL-3.0) und Barlow (SIL OFL 1.1) behalten ihre Lizenzen; ihre Lizenztexte liegen der App bei. Rechtlich geprüft ist das nicht.
 
 ## Verworfene Alternativen
 
@@ -60,12 +60,20 @@ Die Gebäude allein haben 99 MB. 1,03 Millionen Gebäude im Regierungsbezirk tra
 - Beim ersten Laden einer Region fallen große Downloads an: 226 MB für den Regierungsbezirk Köln (115 s gemessen), 919 MB für NRW. Danach genügen die Änderungsdateien.
 - Regionen gibt es nur in den Zuschnitten von Geofabrik.
 - Die Adresssuche läuft offline über die Adressen und benannten Einrichtungen im Paket statt über Photon und ist weniger fehlertolerant.
-- osmium-tool steht unter GPL-3.0-or-later. Die App liefert Lizenztext und Verweis auf den Quellcode mit. Das Projekt selbst bekommt eine Datei `LICENSE` mit dem amtlichen Text der EUPL-1.2.
+- osmium-tool steht unter der GPL Version 3; so steht es im README des Projekts (geprüft 29.11.2026), Homebrew führt es abweichend als „GPL-3.0-or-later“. Die App liefert Lizenztext und Verweis auf den Quellcode mit. Das Projekt selbst hat eine Datei `LICENSE` mit dem amtlichen englischen Text der EUPL-1.2; alle Sprachfassungen sind gleichwertig (Artikel 13).
 - Unsignierte Builds lösen beim Start unter macOS und Windows Warnungen aus oder werden blockiert; das README muss den ersten Start deshalb Schritt für Schritt zeigen.
 - Am fertigen Build ist zu prüfen, dass weder Electron noch ein Updater Verbindungen öffnen, außer zu Geofabrik.
 - Geofabrik kommt mit dem Umbau in die Liste „Externe Dienste“ im README.
 - Releases, Build-Pipeline und Signatur sind Deployment und geschehen nur nach Freigabe des Maintainers.
 
-## Offen
+## Nachtrag 29.11.2026: Paketformat, gemessen
 
-- Das Format des App-Pakets und die Laufzeit des Umbaus auf dem Notebook; beides ist nicht gemessen.
+Die Probe (Schritt 0 des Umbauplans) hat das Format festgelegt; Code in `tools/region-build.mjs`, `src/regionformat.js` und `src/region.js`.
+
+- **Aufbau:** `osmium tags-filter` mit denselben Merkmalen wie die frühere Overpass-Abfrage, dann `osmium export` (jeder Weg genau einmal als Linie, Multipolygone als Flächen). Ein Skript verteilt die Objekte auf Zellen von etwa 4 × 4 km und legt eine Übersichtsebene und einen Suchindex an. Alles ist brotli-komprimiert.
+- **Genauigkeit:** Straßen, Bahn, Gewässerlinien und Knoten bleiben auf 1e-7 Grad wie in OSM, damit gemeinsame Knoten gemeinsam bleiben. Gebäude und Flächen stehen auf 1e-6 Grad (etwa 10 cm), leicht vereinfacht (Gebäude 0,3 m, Flächen 1 m). Gebäudeadressen sind eigene Punkte am Schwerpunkt des vollen Umrisses, damit die Vereinfachung keine Hausnummer verschiebt.
+- **Gemessen am Regierungsbezirk Köln** (Auszug vom 28.11.2026): Zellen 116 MB, Übersicht 1,6 MB, Suchindex 5,7 MB; Aufbau 65 s; Laden um den OV Aachen 136 ms (Node, lokale Platte). Erste Fassung mit gzip und 2 × 2 km: 194 MB.
+- **Abgleich mit den Overpass-Daten vom 15.11.2026:** keine Straße und kein Gebäude fehlt, die Posten sind über alle 101 Radien gleich, alle 143 Ortsbeschreibungen gleich, der Dichtheitstest findet kein Leck. Gefunden und behoben wurden dabei zwei Ursachen fehlender Wege: geschlossene Wege mit `area=yes`, die osmium nur als Fläche liefert, und Wege 1 bis 3 m hinter der Grenze von 1,7 km (Overpass misst auf der Kugel; der Lader nimmt 10 m Zuschlag).
+- **Rohauszug bleibt** (Maintainer, 29.11.2026): Die App behält den Auszug von Geofabrik (Köln 226 MB), damit eine Aktualisierung nur die täglichen Änderungsdateien laden muss (Köln etwa 0,15 MB je Tag). Platzbedarf je Regierungsbezirk damit etwa 350 MB. `osmium apply-changes` brauchte für eine Tagesänderung 3 s; danach baut die App das Paket vollständig neu. Die Nummer der letzten Änderung führt die App in `meta.json`, weil sie nach dem Einspielen nicht mehr im Auszug steht.
+- **Verworfen:** Lange Wege über Zellgrenzen zu entdoppeln brächte noch etwa 10 %, macht Bauskript und Lader aber deutlich komplizierter. Nur einen gefilterten Auszug zu behalten spart 38 MB, kann aber bei neuen Wegen Lücken erzeugen.
+- **osmium unter Windows** ist nach Recherche machbar: conda-forge bietet osmium-tool 1.19.1 für Windows x64, und das CI des osmium-Projekts baut unter Windows x64 und arm64 mit vcpkg. Getestet ist das nicht.

@@ -149,3 +149,38 @@ input[type=checkbox]{accent-color:var(--thw);width:18px;height:18px;vertical-ali
 .helptext{grid-column:1/-1;font-size:.85rem;color:var(--muted);background:var(--field);border-radius:8px;padding:8px 10px;display:none}
 .helptext.on{display:block}
 .pname .loc{display:block;color:var(--muted);font-weight:400;font-size:.88rem}
+
+/* Kopf mit Regionsknopf und Dialog „Regionen“ (ADR-0005) */
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.head .btn{flex:none}
+.regdlg{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:18px 20px 20px;box-shadow:0 18px 48px rgba(10,20,40,.3)}
+.regdlg::backdrop{background:rgba(10,20,40,.35)}
+.regdlg h2{margin:0}
+.regdlg h3{font:600 1.05rem/1.2 "Barlow Condensed","Arial Narrow",sans-serif;margin:20px 0 8px}
+.dlghead{display:flex;align-items:center;justify-content:space-between}
+.dlghead .x{border:0;background:none;color:var(--muted);font-size:1.5rem;line-height:1;cursor:pointer;padding:2px 6px}
+.dlgnote{color:var(--muted);font-size:.88rem;margin:6px 0 12px}
+.reglist,.catalog{list-style:none;margin:0;padding:0}
+.reglist li,.catalog li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.reglist li small,.catalog li small{display:block;color:var(--muted);font-size:.85rem}
+.reglist .acts,.regpick .acts{display:flex;gap:6px;flex:none}
+.catalog{max-height:280px;overflow-y:auto}
+.catalog .open{border:0;background:none;color:var(--thw);font:inherit;font-weight:600;padding:0;cursor:pointer;text-align:left}
+.catalog .have{color:var(--muted);font-size:.85rem}
+#regq{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit}
+.crumbs{margin:8px 0 4px;font-size:.88rem;color:var(--muted)}
+.crumbs button{border:0;background:none;color:var(--thw);font:inherit;padding:0;cursor:pointer}
+.regpick{margin-top:12px;padding:12px 14px;border:2px solid var(--thw);border-radius:10px}
+.regpick p{margin:0 0 10px}
+.primary.small{display:inline-block;width:auto;margin:0;padding:8px 16px;font-size:1.05rem}
+.regprog{margin:12px 0 0}
+.regprog .bar{height:8px;border-radius:4px;background:var(--field);overflow:hidden}
+.regprog .bar i{display:block;height:100%;width:100%;background:var(--thw);transform-origin:left;transform:scaleX(0);transition:transform .25s}
+.regprog.indet .bar i{transform:scaleX(1);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.regprog.indet .bar i{animation:none;opacity:.7}}
+.regprog span{display:block;font-size:.88rem;color:var(--muted);margin-top:4px}
+.regmsg{font-size:.9rem;margin:8px 0 0}
+.regmsg:empty{display:none}
+.regdlg.busy .reglist .btn,.regdlg.busy .catalog .btn,.regdlg.busy #regimport{opacity:.5;pointer-events:none}
+#regimport{margin-top:14px}

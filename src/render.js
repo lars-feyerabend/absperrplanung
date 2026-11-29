@@ -31,19 +31,59 @@ function mix(c1, c2, t) {
   return `rgb(${a.map((v, i) => Math.round(v * (1 - t) + b[i] * t)).join(',')})`;
 }
 
+// Unterhalb dieses Maßstabs (Pixel je Meter) zeichnet die Karte die Übersichtsebene der Regionen statt der
+// Detaildaten um den Mittelpunkt; 0,15 heißt 1 km auf 150 Pixel.
+export const DETAIL_MIN = 0.15;
+const OV_W = { motorway: 3.2, trunk: 2.8, primary: 2.4, secondary: 1.8, tertiary: 1.3 };
+const PLACE_FONT = { city: 16, town: 13.5, suburb: 11.5, village: 11.5 };
+const PLACE_MIN_S = { city: 0, town: 0.008, suburb: 0.04, village: 0.03 };
+
+// Übersichtsebene (ADR-0006): Umrisse der Regionen, Hauptstraßen, Gewässer, Ortsnamen
+function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
+  for (const w of ov.water) { if (!vis(w)) continue; if (w.k === 'a') { ctx.fillStyle = pal.water; path(w.p, true); ctx.fill(); } else { ctx.strokeStyle = pal.water; ctx.lineWidth = 2; path(w.p, false); ctx.stroke(); } }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const bigCol = mix(pal.main, pal.road, 0.72);
+  for (const pass of [0, 1]) for (const hw of ['tertiary', 'secondary', 'primary', 'trunk', 'motorway']) {
+    if (hw === 'tertiary' && s < 0.02) continue;
+    const w = OV_W[hw] * Math.max(1, Math.min(2.2, s * 40));
+    for (const r of ov.roads) {
+      if (r.hw !== hw || !vis(r)) continue;
+      ctx.strokeStyle = pass ? (hw === 'tertiary' ? pal.road : bigCol) : pal.casing; ctx.lineWidth = pass ? w : w + 1.6;
+      path(r.p, false); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([8, 5]); ctx.strokeStyle = pal.thw; ctx.lineWidth = 1.6;
+  for (const o of ov.outlines) { if (vis(o)) { path(o.p, true); ctx.stroke(); } }
+  ctx.setLineDash([]);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = pal.bg; ctx.fillStyle = pal.label;
+  const taken = [];
+  for (const p of ov.places) {
+    if (s < (PLACE_MIN_S[p.kind] ?? 1)) continue;
+    const x = sx(p.x), y = sy(p.y); if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
+    const size = PLACE_FONT[p.kind] || 11; ctx.font = `${p.kind === 'city' || p.kind === 'town' ? 600 : 500} ${size}px "Barlow",sans-serif`;
+    const w = ctx.measureText(p.name).width / 2 + 4, h = size / 2 + 3;
+    if (taken.some((t) => Math.abs(t.x - x) < t.w + w && Math.abs(t.y - y) < t.h + h)) continue;
+    taken.push({ x, y, w, h }); ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y);
+  }
+}
+
 /**
  * view: {cx, cy, s} (Weltkoordinaten in m, s = px je m)
- * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim}
+ * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center}
+ *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
+ *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
 export function renderMap(ctx, W, H, dpr, view, data, opts) {
   const pal = opts.pal, s = view.s;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
-  if (!data) return;
+  if (!data && !opts.overview) return;
   const sx = (x) => (x - view.cx) * s + W / 2, sy = (y) => (y - view.cy) * s + H / 2;
   const vb = [view.cx - W / 2 / s - 30, view.cy - H / 2 / s - 30, view.cx + W / 2 / s + 30, view.cy + H / 2 / s + 30];
   const vis = (f) => { const b = bb(f); return b[2] >= vb[0] && b[0] <= vb[2] && b[3] >= vb[1] && b[1] <= vb[3]; };
   const path = (p, close) => { ctx.beginPath(); ctx.moveTo(sx(p[0]), sy(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(sx(p[i]), sy(p[i + 1])); if (close) ctx.closePath(); };
+  if (opts.overview && (!data || s < DETAIL_MIN)) drawOverview(ctx, opts.overview, sx, sy, s, W, H, pal, vis, path);
+  if (!data || s < DETAIL_MIN) { drawCenter(ctx, sx, sy, s, W, H, pal, opts, []); return; }
 
   for (const a of data.area) { const k = AREA[a.k]; if (!k || !vis(a)) continue; ctx.fillStyle = pal[k]; path(a.p, true); ctx.fill(); }
   for (const w of data.water) { if (!vis(w)) continue; if (w.k === 'a') { ctx.fillStyle = pal.water; path(w.p, true); ctx.fill(); } else { ctx.strokeStyle = pal.water; ctx.lineWidth = Math.max(1.5, 3 * s); path(w.p, false); ctx.stroke(); } }
@@ -79,6 +119,12 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
     }
   }
 
+  drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads);
+}
+
+// Kreis, Straßennamen, Mittelpunkt und Posten (im Übersichtsmaßstab ohne Straßennamen)
+function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
+  if (opts.center === false) return;
   const R = opts.R, cx = sx(0), cy = sy(0);
   if (R > 0) {
     if (opts.tol > 0) {

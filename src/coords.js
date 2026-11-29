@@ -42,7 +42,62 @@ export function toUTMREF(lat, lon, digits = 5) {
   return `${u.zone}${u.band} ${col}${row} ${e} ${n}`;
 }
 
+// UTM -> WGS84 (Umkehrung von toUTM, Formeln nach Snyder). south: Südhalbkugel.
+export function fromUTM(zone, E, N, south = false) {
+  const lon0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+  const x = E - 500000, y = south ? N - 10000000 : N;
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const mu = y / k0 / (a * (1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+    + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const s = Math.sin(p1), c = Math.cos(p1), t = Math.tan(p1);
+  const N1 = a / Math.sqrt(1 - e2 * s * s), T1 = t * t, C1 = ep2 * c * c, R1 = a * (1 - e2) / (1 - e2 * s * s) ** 1.5, D = x / (N1 * k0);
+  const lat = p1 - (N1 * t / R1) * (D ** 2 / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 ** 2 - 9 * ep2) * D ** 4 / 24
+    + (61 + 90 * T1 + 298 * C1 + 45 * T1 ** 2 - 252 * ep2 - 3 * C1 ** 2) * D ** 6 / 720);
+  const lon = lon0 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 ** 2 + 8 * ep2 + 24 * T1 ** 2) * D ** 5 / 120) / c;
+  return { lat: lat * 180 / Math.PI, lon: lon * 180 / Math.PI };
+}
+
+// UTMREF / MGRS -> WGS84, etwa "32U LB 12345 67890" oder "32ULB1234567890". Liefert die Mitte des
+// bezeichneten Quadrats (bei 5 Ziffern je Achse ±0,5 m) oder null, wenn der Text kein UTMREF ist.
+export function fromUTMREF(text) {
+  const m = String(text).toUpperCase().replace(/\s+/g, ' ').trim()
+    .match(/^(\d{1,2}) ?([C-HJ-NP-X]) ?([A-HJ-NP-Z])([A-HJ-NP-V]) ?(\d{1,5} \d{1,5}|\d{2,10})$/);
+  if (!m) return null;
+  const zone = +m[1], band = m[2];
+  let [de, dn] = m[5].includes(' ') ? m[5].split(' ') : [m[5].slice(0, m[5].length / 2), m[5].slice(m[5].length / 2)];
+  if (de.length !== dn.length || zone < 1 || zone > 60) return null;
+  const set = ((zone - 1) % 6) + 1, colSets = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'], rowLetters = 'ABCDEFGHJKLMNPQRSTUV';
+  const ci = colSets[(set - 1) % 3].indexOf(m[3]); if (ci < 0) return null;
+  let ri = rowLetters.indexOf(m[4]); if (set % 2 === 0) ri = (ri + 15) % 20;
+  const div = 10 ** (5 - de.length);
+  const E = (ci + 1) * 100000 + (+de + 0.5) * div;
+  let N = ri * 100000 + (+dn + 0.5) * div;
+  // Die Zeilenbuchstaben wiederholen sich alle 2 000 km; das Breitenband legt fest, welcher Durchlauf gemeint ist.
+  const bandLat = BANDS.indexOf(band) * 8 - 80, south = band < 'N';
+  const minN = toUTM(bandLat, (zone - 1) * 6 - 180 + 3).N - 100000;
+  while (N < minN) N += 2000000;
+  const r = fromUTM(zone, E, N, south);
+  return Number.isFinite(r.lat) && Number.isFinite(r.lon) ? r : null;
+}
+
+/**
+ * Erkennt Koordinaten im Suchfeld: Dezimalgrad wie bei Google Maps ("50.757389, 6.159270", auch mit
+ * Dezimalkomma "50,757389 6,159270") oder UTMREF. Liefert { lat, lon, kind } oder null.
+ */
+export function parseCoords(text) {
+  const s = String(text).trim().replace(/°/g, '');
+  const utm = fromUTMREF(s);
+  if (utm) return { ...utm, kind: 'utmref' };
+  const num = '[-+]?\\d{1,3}';
+  const dot = s.match(new RegExp(`^(${num}(?:\\.\\d+)?)\\s*[,;\\s]\\s*(${num}(?:\\.\\d+)?)$`));
+  const comma = s.match(new RegExp(`^(${num}(?:,\\d+)?)\\s*[;\\s]\\s*(${num}(?:,\\d+)?)$`));
+  const m = dot || comma; if (!m) return null;
+  const lat = +m[1].replace(',', '.'), lon = +m[2].replace(',', '.');
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null;
+  if (!/[.,]/.test(m[1]) && !/[.,]/.test(m[2])) return null; // zwei ganze Zahlen sind eher eine Hausnummer als Koordinaten
+  return { lat, lon, kind: 'dezimal' };
+}
+
 // Google-Maps-Format: "50.757389, 6.159270" (nur das Zahlenformat; die App ruft Google nicht auf)
 export function toGoogle(lat, lon) { return `${lat.toFixed(6)}, ${lon.toFixed(6)}`; }
-// Kartenansicht bei OpenStreetMap Deutschland (FOSSGIS e.V., Server in Deutschland), siehe README „Externe Dienste“
-export function mapLink(lat, lon) { return `https://karte.openstreetmap.de/#map=18/${lat.toFixed(6)}/${lon.toFixed(6)}`; }
