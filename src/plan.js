@@ -38,7 +38,7 @@ export const POCKET_MAX = 50;
 
 // Topologie aus den OSM-Wegen. Mittelpunkt liegt bei (0,0).
 export function buildNetwork(data) {
-  const vIndex = new Map(), vx = [], vy = [], nb = [], names = [];
+  const vIndex = new Map(), vx = [], vy = [], nb = [], names = [], keys = [];
   const sa = [], sb = [], sr = [];
   data.roads.forEach((r, ri) => {
     r.cat = CAT_BY_HW[r.hw] || CAT.service;
@@ -46,7 +46,7 @@ export function buildNetwork(data) {
     let prev = -1;
     for (let i = 0; i < r.nodes.length; i++) {
       let id = vIndex.get(r.nodes[i]);
-      if (id === undefined) { id = vx.length; vIndex.set(r.nodes[i], id); vx.push(r.p[i * 2]); vy.push(r.p[i * 2 + 1]); nb.push(new Set()); names.push(new Set()); }
+      if (id === undefined) { id = vx.length; vIndex.set(r.nodes[i], id); keys.push(r.nodes[i]); vx.push(r.p[i * 2]); vy.push(r.p[i * 2 + 1]); nb.push(new Set()); names.push(new Set()); }
       if (r.name) names[id].add(r.name); else if (r.ref) names[id].add(r.ref);
       if (prev >= 0 && prev !== id) { sa.push(prev); sb.push(id); sr.push(ri); nb[prev].add(id); nb[id].add(prev); }
       prev = id;
@@ -62,7 +62,9 @@ export function buildNetwork(data) {
     dmin[k] = segDist(vx[a], vy[a], vx[b], vy[b]); dmax[k] = Math.max(d[a], d[b]); len[k] = Math.hypot(vx[b] - vx[a], vy[b] - vy[a]);
     adj[a].push(k); adj[b].push(k);
   }
-  const net = { vx, vy, d, deg, names, sa, sb, sr, dmin, dmax, len, adj, roads: data.roads };
+  // keys: OSM-Koordinate je Knoten („lat,lon“ auf sieben Stellen); über sie findet eine gespeicherte Planung
+  // ihre gesperrten Wege wieder, auch nach neuem Laden (Indizes ändern sich dabei).
+  const net = { vx, vy, d, deg, names, sa, sb, sr, dmin, dmax, len, adj, roads: data.roads, keys, vIndex };
   Object.assign(net, junctionAreas(net));
   return net;
 }
@@ -313,3 +315,175 @@ function cluster(pts, dist, minPer, R, units) {
 }
 
 export function total(posts) { return posts.reduce((s, p) => s + p.per, 0); }
+
+// ---------- Planung von Hand (ADR-0007) ----------
+
+// Baut aus Mitgliedern (je gesperrtem Weg ein Eintrag) einen Posten in derselben Form, die plan() liefert,
+// damit Ortsbeschreibung, Zeichnen und Druck ihn ohne Sonderfall verarbeiten.
+function makePost(members, x, y, minPer, R, junction) {
+  let best = members[0], per = minPer || 0;
+  for (const m of members) { if (m.road.cat.prio < best.road.cat.prio) best = m; per = Math.max(per, m.per); }
+  const names = []; for (const m of members) { const nm = m.road.name || m.road.ref; if (nm && !names.includes(nm)) names.push(nm); }
+  const roadsU = []; for (const m of members) if (!roadsU.includes(m.road)) roadsU.push(m.road);
+  const p = { x, y, members, roads: roadsU, cat: best.road.cat, lead: best.road, per, names, offset: Math.hypot(x, y) - R };
+  if (junction) p.junction = junction;
+  return p;
+}
+// Alle Wege, die einen Kreuzungsbereich verlassen, als Mitglieder eines Postens, der die ganze Kreuzung sperrt
+function junctionMembers(net, ids, minPer, x, y) {
+  const set = new Set(ids), members = [];
+  for (const u of ids) for (const k of net.adj[u]) {
+    const w = net.sa[k] === u ? net.sb[k] : net.sa[k];
+    if (set.has(w)) continue;
+    const road = net.roads[net.sr[k]];
+    members.push({ x, y, road, per: Math.max(minPer || 0, road.cat.per), seg: k, v: u, node: ids });
+  }
+  return members;
+}
+function nearestOnSeg(net, k, x, y) {
+  const a = net.sa[k], b = net.sb[k], ax = net.vx[a], ay = net.vy[a], dx = net.vx[b] - ax, dy = net.vy[b] - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+  const px = ax + t * dx, py = ay + t * dy;
+  return { px, py, d: Math.hypot(px - x, py - y) };
+}
+
+/**
+ * Posten an einer Stelle (Meter um den Mittelpunkt). Näher als 12 m an einem Kreuzungsbereich sperrt er die
+ * ganze Kreuzung, näher als max an einem Weg diesen Weg; sonst ist er frei und sperrt nichts.
+ */
+export function postAt(net, x, y, { max = 15, minPer = 0, R = 0 } = {}) {
+  let ja = -1, jd = Math.min(12, max);
+  net.areas.forEach((ar, i) => { const dd = Math.hypot(ar.x - x, ar.y - y); if (dd <= jd) { jd = dd; ja = i; } });
+  if (ja >= 0) {
+    const ar = net.areas[ja], members = junctionMembers(net, ar.members, minPer, ar.x, ar.y);
+    if (members.length) return makePost(members, ar.x, ar.y, minPer, R, { names: ar.names, deg: ar.deg, size: ar.members.length });
+  }
+  let bk = -1, bd = max, bp = null;
+  for (let k = 0; k < net.sa.length; k++) { const q = nearestOnSeg(net, k, x, y); if (q.d <= bd) { bd = q.d; bk = k; bp = q; } }
+  if (bk >= 0) {
+    const road = net.roads[net.sr[bk]];
+    return makePost([{ x: bp.px, y: bp.py, road, per: Math.max(minPer, road.cat.per), seg: bk }], bp.px, bp.py, minPer, R);
+  }
+  return { x, y, members: [], roads: [], cat: null, lead: null, per: Math.max(1, minPer || 0), names: [], offset: Math.hypot(x, y) - R, free: true };
+}
+
+/** Nummeriert Posten im Uhrzeigersinn ab Norden, wie plan() es tut. */
+export function numberPosts(posts) {
+  posts.forEach((p) => { p.ang = Math.atan2(p.x, -p.y); if (p.ang < 0) p.ang += 2 * Math.PI; });
+  posts.sort((a, b) => a.ang - b.ang);
+  posts.forEach((p, i) => { p.n = i + 1; });
+  return posts;
+}
+
+/** Gesperrte Wegabschnitte und Knoten aller Posten; freie Posten sperren nichts. */
+export function blockedBy(posts) {
+  const segs = new Set(), nodes = new Set();
+  for (const p of posts) for (const m of p.members || []) { if (m.node) m.node.forEach((v) => nodes.add(v)); else if (m.seg !== undefined) segs.add(m.seg); }
+  return { segs, nodes };
+}
+
+// Wege lädt src/region.js bis 1 700 m um den Mittelpunkt; jenseits davon lässt sich nichts mehr prüfen.
+export const DATA_LIMIT = 1690;
+// Als draußen gilt der äußerste Streifen der geladenen Daten; dazwischen muss Platz für die Linie bleiben.
+const FAR_MARGIN = 100, LINE_MARGIN = 150;
+
+/**
+ * Lücken-Prüfung (ADR-0007): Führt ein Weg ungesperrt von innen nach außen?
+ * Innen sind die Knoten innerhalb von R − tol, bei einer Linie von Hand weiter innen ab 20 m vor dem nächsten
+ * Posten. Draußen ist der Rand der geladenen Daten (DATA_LIMIT − 100 m). Wer von innen ungesperrt dorthin
+ * kommt, ist durch einen offenen Zugang draußen. Liegt die Linie zu nah an diesem Rand, ist das Ergebnis
+ * „nicht prüfbar“.
+ * Liefert { open, entrances: [{ x, y, seg, road }], inside: Set(Abschnitte), leak: Set(Abschnitte), unchecked }.
+ */
+export function seal(net, posts, R, tol, opts = {}) {
+  const bt = !!opts.bt, limit = opts.limit ?? DATA_LIMIT;
+  const { d, adj, sa, sb, sr, roads, vx, vy } = net, n = d.length;
+  const { segs, nodes } = blockedBy(posts);
+  // Innen ist alles innerhalb von R − tol, wie bei der Berechnung. Liegt eine Linie von Hand deutlich weiter
+  // innen, beginnt innen 20 m vor dem nächsten Posten. Irrt diese Grenze, meldet die Prüfung eher eine Lücke
+  // zu viel als eine zu wenig; für berechnete Planungen ist sie genau die der Berechnung.
+  const ds = posts.filter((p) => p.members && p.members.length).map((p) => Math.hypot(p.x, p.y));
+  const mn = ds.length ? Math.min(...ds) : Infinity, mx = ds.length ? Math.max(...ds) : -Infinity;
+  let inner = Math.max(0, R - tol);
+  if (mn < inner - 5) inner = Math.max(30, mn - 20);
+  // Draußen ist, wer den Rand der geladenen Daten erreicht: Von dort geht es in die Welt. Eine Sackgasse
+  // jenseits der Linie, gleich wie tief, ist kein Zugang, weil von außen niemand durch sie hereinkommt.
+  const far = limit - FAR_MARGIN, line = Math.max(R + tol, Number.isFinite(mx) ? mx : 0), outer = far;
+  const usable = (k) => { const r = roads[sr[k]]; return r.cat.on && !(bt && (r.bridge || r.tunnel)); };
+  const parent = new Int32Array(n).fill(-2), via = new Int32Array(n).fill(-1);
+  const q = [], inside = new Set(), escapes = [];
+  for (let v = 0; v < n; v++) if (d[v] < inner && !nodes.has(v)) { parent[v] = -1; q.push(v); }
+  for (let qi = 0; qi < q.length; qi++) {
+    const v = q[qi];
+    if (d[v] > outer) { escapes.push(v); continue; }
+    for (const k of adj[v]) {
+      if (!usable(k) || segs.has(k)) continue;
+      const w = sa[k] === v ? sb[k] : sa[k];
+      if (nodes.has(w)) continue;
+      inside.add(k);
+      if (parent[w] === -2) { parent[w] = v; via[w] = k; q.push(w); }
+    }
+  }
+  // Je Fluchtweg die Stelle, an der er den Radius kreuzt: dort liegt der offene Zugang.
+  const cross = Math.min(Math.max(R, inner), line), entrances = [], leak = new Set(), seen = new Set();
+  for (const e of escapes) {
+    const path = []; for (let v = e; parent[v] >= 0; v = parent[v]) path.push(via[v]);
+    path.reverse(); path.forEach((k) => leak.add(k));
+    const k = path.find((s) => Math.max(d[sa[s]], d[sb[s]]) >= cross) ?? path[path.length - 1];
+    if (k === undefined || seen.has(k)) continue;
+    seen.add(k);
+    const a = sa[k], b = sb[k], near = d[a] < d[b] ? a : b, far = near === a ? b : a;
+    const t = d[far] === d[near] ? 0 : Math.max(0, Math.min(1, (cross - d[near]) / (d[far] - d[near])));
+    const x = vx[near] + t * (vx[far] - vx[near]), y = vy[near] + t * (vy[far] - vy[near]);
+    if (entrances.some((o) => Math.hypot(o.x - x, o.y - y) < 30)) continue;
+    entrances.push({ x, y, seg: k, road: roads[sr[k]] });
+  }
+  return { open: entrances.length, entrances, inside, leak, inner, outer, unchecked: line > far - LINE_MARGIN };
+}
+
+// ---------- Posten speichern und wiederherstellen ----------
+// Gespeichert wird, was ein Posten sperrt, als OSM-Koordinaten der Knoten (net.keys), nicht als Indizes.
+
+/** Posten der App → Posten der Planung ({ lat, lon, origin, per, blocks }). */
+export function toPlanPosts(posts, net, proj) {
+  return posts.map((p) => {
+    const [lat, lon] = proj.toLL(p.x, p.y), segs = [], nodes = [], seenGroup = new Set();
+    for (const m of p.members || []) {
+      if (m.node) { const g = m.node.map((v) => net.keys[v]); const key = [...g].sort().join(';'); if (!seenGroup.has(key)) { seenGroup.add(key); nodes.push(g); } }
+      else if (m.seg !== undefined) segs.push([net.keys[net.sa[m.seg]], net.keys[net.sb[m.seg]]]);
+    }
+    return { id: p.id, lat, lon, origin: p.origin || 'berechnet', per: p.per, blocks: { segs, nodes } };
+  });
+}
+
+/** Posten der Planung → Posten der App. Fehlt ein gespeicherter Knoten (etwa nach einer Aktualisierung),
+ *  bekommt der Posten lost = true; was er dann nicht mehr sperrt, meldet die Lücken-Prüfung. */
+export function fromPlanPosts(planPosts, net, proj, { minPer = 0, R = 0 } = {}) {
+  if (!net.segIndex) {
+    net.segIndex = new Map();
+    for (let k = 0; k < net.sa.length; k++) { const key = Math.min(net.sa[k], net.sb[k]) + ',' + Math.max(net.sa[k], net.sb[k]); if (!net.segIndex.has(key)) net.segIndex.set(key, []); net.segIndex.get(key).push(k); }
+  }
+  return planPosts.map((pp) => {
+    const { x, y } = proj.toXY(pp.lat, pp.lon), members = [], used = new Set();
+    let lost = false, junction = null;
+    for (const g of pp.blocks?.nodes || []) {
+      const ids = g.map((k) => net.vIndex.get(k));
+      if (ids.some((v) => v === undefined)) { lost = true; continue; }
+      members.push(...junctionMembers(net, ids, minPer, x, y));
+      const ai = net.area[ids[0]]; const ar = ai >= 0 ? net.areas[ai] : null;
+      junction = ar ? { names: ar.names, deg: ar.deg, size: ar.members.length } : { names: [...net.names[ids[0]]], deg: net.deg[ids[0]], size: 1 };
+    }
+    for (const [ka, kb] of pp.blocks?.segs || []) {
+      const a = net.vIndex.get(ka), b = net.vIndex.get(kb);
+      const list = a !== undefined && b !== undefined ? net.segIndex.get(Math.min(a, b) + ',' + Math.max(a, b)) || [] : [];
+      const k = list.find((s) => !used.has(s));
+      if (k === undefined) { lost = true; continue; }
+      used.add(k);
+      const road = net.roads[net.sr[k]], q = nearestOnSeg(net, k, x, y);
+      members.push({ x: q.px, y: q.py, road, per: Math.max(minPer, road.cat.per), seg: k });
+    }
+    const p = members.length ? makePost(members, x, y, minPer, R, junction) : { x, y, members: [], roads: [], cat: null, lead: null, per: pp.per, names: [], offset: Math.hypot(x, y) - R, free: true };
+    p.id = pp.id; p.origin = pp.origin; p.per = pp.per; if (lost) p.lost = true;
+    return p;
+  });
+}
