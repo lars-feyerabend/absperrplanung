@@ -28,7 +28,7 @@ export function renderMarkEditor(el, m, { onChange, onDelete, onSymbol }) {
   if (m.kind === 'zeichen') {
     el.innerHTML = `<h4>Taktisches Zeichen bearbeiten</h4>
       <div class="mfield zrow"><img class="zbig" src="assets/zeichen/farbe/${esc(m.symbol)}.png" alt=""><button type="button" class="btn" id="zchange">Anderes Zeichen …</button></div>
-      <div class="mfield"><label for="mname">Name (steht unter dem Zeichen und in der Legende)</label><input id="mname" type="text" value="${esc(m.name)}"></div>
+      <div class="mfield"><label for="mname">Name (als Tooltip in der Karte und in der Legende)</label><input id="mname" type="text" value="${esc(m.name)}"></div>
       <div class="mfield"><span class="mlabel">Größe</span>${seg('size', m.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']])}</div>
       <div class="mfield acts"><button type="button" class="btn" id="mdel">Löschen</button><span class="muted">Zum Verschieben ziehen.</span></div>`;
     el.querySelector('#mname').addEventListener('input', (e) => onChange('name', e.target.value));

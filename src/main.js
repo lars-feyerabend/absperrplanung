@@ -724,8 +724,17 @@ cv.addEventListener('pointermove', (e) => {
   if (draft) { draft.cursor = toWorld(x, y); reqDraw(); }
   if (measure && !measure.done) { measure.cursor = toWorld(x, y); updateMeasure(); }
   if (ui === 'planen' && tool === 'post' && st.net) { ghostAt = toWorld(x, y); reqDraw(); } else if (ghostAt) { ghostAt = null; reqDraw(); }
+  symbolTip(x, y);
 });
-cv.addEventListener('pointerleave', () => { if (ghostAt) { ghostAt = null; reqDraw(); } });
+cv.addEventListener('pointerleave', () => { if (ghostAt) { ghostAt = null; reqDraw(); } $('maptip').hidden = true; });
+/** Name eines taktischen Zeichens als Tooltip am Mauszeiger; auf der Karte selbst steht er nicht (Maintainer). */
+function symbolTip(x, y) {
+  const tip = $('maptip');
+  const mi = pl.marks.length && !Object.keys(pointers).length ? hitMark(projMarks(), ...toWorld(x, y), 8 / view.s) : -1;
+  const m = mi >= 0 ? pl.marks[mi] : null;
+  if (!m || m.kind !== 'zeichen' || !m.name) { tip.hidden = true; return; }
+  tip.textContent = m.name; tip.style.left = (x + 14) + 'px'; tip.style.top = (y + 16) + 'px'; tip.hidden = false;
+}
 // ---------- Messen (ADR-0007) ----------
 // Vorübergehend: Die Messung gehört nicht zur Planung und landet weder im Rückgängig noch in der Datei, außer man
 // übernimmt sie als Linie.
