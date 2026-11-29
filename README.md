@@ -1,12 +1,44 @@
 # Absperrplanung
 
-Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege in das Gebiet führen, wie viele Absperrposten nötig sind und wie viel Personal das braucht. Umgekehrt lässt sich berechnen, welcher Radius mit vorhandenem Personal absperrbar ist. Gedacht ist die App für das THW und andere Hilfsorganisationen, etwa für Ausbildung und Einsatzplanung.
+Eine Desktop-App, die eine Absperrung um einen Einsatzort plant: Sie findet jeden Weg, der in das Gebiet führt, schlägt Absperrposten an den richtigen Stellen vor, rechnet den Personalbedarf aus und druckt eine Lageübersicht, eine Postenliste und Handkarten für die eingesetzten Kräfte. Die App arbeitet offline; kein Einsatzort verlässt den Rechner.
 
-**Die App arbeitet offline.** Sie lädt die Kartendaten einer Region einmal von Geofabrik und rechnet danach ohne jede Anfrage nach außen. Der Einsatzort verlässt den Rechner nicht (ADR-0005). Lizenz: EUPL-1.2 (`LICENSE`); Bestandteile anderer stehen in `THIRD-PARTY-NOTICES.md`.
+![Planung einer Absperrung um den Katschhof in Aachen mit 16 Posten, Bereitstellungsraum, Anfahrtsweg, Sammelplatz und taktischen Zeichen](docs/bilder/planung.png)
 
-## Die App benutzen
+## Wofür
 
-1. **Herunterladen:** Unter „Releases“ im Repository liegt je Version:
+**Für wen:** Führungskräfte und Planende im THW, bei Feuerwehren und in anderen Hilfsorganisationen, die eine Absperrung vorbereiten oder üben, etwa für eine Bombenentschärfung, eine Großveranstaltung oder eine Gefahrstofflage. Die App ist für das Notebook mit Drucker gedacht, nicht für das Handy.
+
+**Welches Problem:** Wer eine Absperrung auf der Karte plant, übersieht leicht einen Fußweg, eine Zufahrt oder eine Treppe, und wie viele Kräfte ein Radius braucht, weiß man erst, wenn alle Posten eingezeichnet sind. Die App liest alle Wege aus OpenStreetMap, bestimmt mit einem Minimalschnitt die kleinste Zahl an Posten, die das Gebiet dicht abriegelt, und meldet jeden Zugang, der offen bleibt. Umgekehrt rechnet sie aus, welcher Radius mit dem vorhandenen Personal absperrbar ist.
+
+**Was dabei herauskommt:** eine Planung, die man von Hand verfeinern kann (Posten verschieben, Bereitstellungsräume, Anfahrtswege und taktische Zeichen einzeichnen), und ein Ausdruck mit Lageübersicht, Postenliste und je Posten einer Handkarte mit Koordinaten in UTMREF und Dezimalgrad, auch als PDF.
+
+## So sieht es aus
+
+**Abschätzen:** Posten und Kräfte für einen Radius, mit Diagramm des Personalbedarfs und Vorschau in der Karte.
+
+![Abschätzen: 16 Posten und 32 Kräfte bei 220 m Radius, Diagramm des Personalbedarfs je Radius](docs/bilder/abschaetzen.png)
+
+**Planen:** Infokarte eines Postens mit änderbarer Zahl der Kräfte; das Overlay „Gesperrter Bereich“ zeigt grün, welche Wege die Posten abschirmen.
+
+![Planen: ausgewählter Posten mit Infokarte, grün markierte abgeschirmte Wege](docs/bilder/planung-auswahl.png)
+
+**Ausdruck:** Lageübersicht auf DIN A4 quer mit Legende, Postenliste und Handkarte je Posten.
+
+| Lageübersicht | Handkarte |
+|---|---|
+| ![Lageübersicht mit Posten, Markierungen und Legende](docs/bilder/ausdruck-uebersicht.png) | ![Handkarte für Posten 15 mit Koordinaten, Karte und Feldern zum Ausfüllen](docs/bilder/ausdruck-handkarte.png) |
+
+**Kartendaten:** Regionen von Geofabrik, ausgewählt in Spalten wie im Finder, mit Größe des Downloads.
+
+![Dialog Regionen mit Deutschland, Nordrhein-Westfalen und Regierungsbezirk Köln](docs/bilder/regionen.png)
+
+Die Bilder zeigen ein Beispiel: eine Absperrung von 220 m um den Katschhof in Aachen.
+
+## Ausprobieren
+
+In wenigen Minuten zur ersten Absperrung, ohne Konto und ohne weitere Software:
+
+1. **Herunterladen:** Unter [Releases](https://github.com/lars-feyerabend/absperrplanung/releases) liegt je Version:
    - **Windows (x64):** `Absperrplanung-<Version>-win-x64.exe`, ein Installer, der ohne Adminrechte in den Benutzerordner installiert und Verknüpfungen im Startmenü und auf dem Desktop anlegt.
    - **macOS (Apple Silicon):** `Absperrplanung-<Version>-mac-arm64.dmg`; die App aus dem Fenster in den Ordner „Programme“ ziehen.
    - **Linux (x64):** `Absperrplanung-<Version>-linux-x86_64.AppImage`, ohne Installation lauffähig.
@@ -25,6 +57,23 @@ Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege 
 8. **Aktualisieren:** Im Dialog „Regionen“ die Region wählen und „Aktualisieren“ drücken, oder oben „Alle aktualisieren“. Die App lädt nur die täglichen Änderungsdateien (Köln etwa 0,15 MB je Tag) und baut das Paket neu auf.
 
 Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mittelpunkt. Nach dem Schließen ist kein Einsatzort mehr auf dem Gerät gespeichert, außer in einer Planungsdatei, die man selbst gespeichert hat.
+
+**Datenschutz:** Die App arbeitet offline. Ins Netz geht sie nur über den Dialog „Regionen“, um das Verzeichnis und die Kartendaten von Geofabrik zu laden oder zu aktualisieren; dabei erfährt Geofabrik nur, welche Region geladen wird, nie einen Einsatzort (ADR-0005, „Externe Dienste“ unten).
+
+## Grenzen
+
+- **Planungshilfe, keine Erkundung:** Die App rechnet mit den Wegen, die in OpenStreetMap erfasst sind. Fehlt dort ein Weg oder ist er falsch eingetragen, fehlt auch der Posten. Die Planung ersetzt nicht die Erkundung vor Ort, und die Verantwortung für die Absperrung bleibt bei der Führungskraft im Einsatz.
+- **Stand der Daten:** Die App zeigt in der Statuszeile und auf der Lageübersicht im Ausdruck, von wann die Kartendaten sind; „Aktualisieren“ im Dialog „Regionen“ holt die Änderungen seit dem letzten Laden.
+- **Kein offizielles Werkzeug:** Die Absperrplanung ist ein privates Projekt und kein Produkt des THW oder einer anderen Organisation.
+- **Geräte:** gedacht für Notebook oder Desktop mit Drucker unter Windows, macOS (Apple Silicon) und Linux, nicht für das Handy.
+
+## Fragen und Feedback
+
+Fragen, Fehler und Wünsche bitte als [Issue auf GitHub](https://github.com/lars-feyerabend/absperrplanung/issues). Hilfreich sind die Version (steht im Dateinamen des Downloads), das Betriebssystem und was man getan hat.
+
+⚠️ Issues sind öffentlich. Bitte keine echten Einsatzorte, Planungsdateien oder Ausdrucke realer Lagen hochladen; für einen Fehler genügt fast immer eine vergleichbare Stelle oder eine Beschreibung.
+
+Die App steht unter der EUPL-1.2 (`LICENSE`); Bestandteile anderer und ihre Lizenzen stehen in `THIRD-PARTY-NOTICES.md`.
 
 ## Planen von Hand
 
