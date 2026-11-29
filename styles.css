@@ -52,7 +52,9 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .iconbtn[aria-pressed="true"]{background:var(--thw-soft);color:var(--thw)}
 .iconbtn:disabled{opacity:.35;cursor:default;background:none}
 input[type=number],input[type=text],select,textarea{height:var(--h);padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--r);background:var(--panel)}
-input[type=number]{width:64px;text-align:right;font-family:var(--font-mono)}
+input[type=number]{width:72px;text-align:right;font-family:var(--font-mono);padding-right:6px}
+/* Pfeile der Zahlenfelder mit Abstand zur Zahl */
+input[type=number]::-webkit-inner-spin-button{margin-left:8px}
 textarea{height:auto;padding:8px 10px;resize:vertical}
 input[type=checkbox]{accent-color:var(--thw);width:16px;height:16px;margin:0}
 input[type=range]{width:100%;accent-color:var(--thw);margin:0;height:24px}
@@ -117,6 +119,8 @@ canvas.place{cursor:crosshair}
 .statusbar #sum .warn{color:var(--warn)}
 .statusbar #flash{color:var(--thw);font-weight:600}
 .statusbar .grow{flex:1}
+.statusbar kbd{font:500 11px var(--font-mono);color:var(--muted);padding:1px 5px;border:1px solid var(--line-strong);border-radius:4px;margin-right:2px}
+.badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--thw);color:var(--on-thw);font:600 11px/1 var(--font-mono)}
 .statusbar a{color:inherit}
 
 /* ---------- Karte: Werkzeuge links, Ansicht rechts oben, Koordinaten rechts unten ---------- */
@@ -142,8 +146,8 @@ canvas.place{cursor:crosshair}
 .scale i{display:block;height:6px;border:2px solid var(--map-label);border-top:0;margin-bottom:2px}
 .coordbox{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding:6px 10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:8px;font-family:var(--font-mono);font-size:12px;line-height:1.35;pointer-events:none}
 .coordbox .c1{font-weight:500}
-.coordbox .c2{display:flex;gap:10px;color:var(--muted);font-size:12px}
-.coordbox .c2:has(#cdeg:empty){display:none}
+.coordbox .c2{color:var(--muted);font-size:12px}
+.coordbox .c2:empty{display:none}
 .loading{position:absolute;inset:0;display:none;place-items:center;padding:24px;text-align:center;background:color-mix(in srgb,var(--map-bg) 55%,transparent);font-weight:600;z-index:5}
 .loading.on{display:grid}
 
@@ -152,7 +156,8 @@ canvas.place{cursor:crosshair}
 .info.on{display:block}
 .ihead{display:flex;align-items:center;gap:8px;padding:10px 8px 6px 12px}
 .ihead .pnum{flex:none}
-.ihead b{font-size:15px;flex:1}
+.ihead .grow{flex:1}
+.ihead .ibadge{margin-left:2px}
 .ihead .iconbtn{width:28px;height:28px}
 .ihead .iconbtn svg{width:17px;height:17px}
 .iconbtn.del{color:var(--danger)}
@@ -160,9 +165,15 @@ canvas.place{cursor:crosshair}
 .ibody{padding:0 12px 10px}
 .ibody .ititle{font-weight:550;line-height:1.35}
 .ibody .imeta{color:var(--muted);font-size:12px;margin-top:2px}
-.ibody .ibadge{display:inline-block;font-size:12px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--sunk);color:var(--muted);margin-left:4px;vertical-align:1px}
-.icoords{border-top:1px solid var(--line);padding:6px 6px 8px}
-.copy{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 6px;border:0;border-radius:6px;background:none;cursor:pointer;text-align:left;font-family:var(--font-mono)}
+.ibadge{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--muted)}
+.iper{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px}
+.stepper{display:inline-flex;align-items:center;height:28px;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}
+.stepper button{width:28px;height:100%;border:0;background:none;font-size:16px;line-height:1;color:var(--ink);cursor:pointer}
+.stepper button:hover:not(:disabled){background:var(--sunk)}
+.stepper button:disabled{color:var(--faint);cursor:default}
+.stepper output{min-width:30px;text-align:center;font:600 13px var(--font-mono);border-left:1px solid var(--line);border-right:1px solid var(--line);line-height:26px}
+.icoords{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border-top:1px solid var(--line);padding:7px 6px 8px}
+.copy{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px;border:0;border-radius:6px;background:none;cursor:pointer;text-align:left;font-family:var(--font-mono)}
 .copy .v{font-size:13px;font-weight:500}
 .copy.sec .v{font-size:12px;color:var(--muted);font-weight:400}
 .copy svg{width:15px;height:15px;color:var(--faint);opacity:0}
@@ -262,7 +273,8 @@ dialog:not([open]){display:none!important}
 .dlg h2{font-size:17px}
 .dlghead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
 .dlghead-r{display:flex;align-items:center;gap:8px}
-.dlghead .x{width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.dlghead .x{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.dlghead .x svg{width:18px;height:18px}
 .dlghead .x:hover{background:var(--sunk)}
 .dlgacts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .dlgfoot{margin:14px -20px -20px;padding:10px 20px;border-top:1px solid var(--line);background:var(--sunk);color:var(--faint);font-size:12px;border-radius:0 0 14px 14px}

@@ -171,7 +171,11 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
       ctx.fillStyle = hexA(pal.thw, 0.10); ctx.fill('evenodd');
     }
     ctx.beginPath(); ctx.arc(cx, cy, R * s, 0, Math.PI * 2); ctx.fillStyle = hexA(pal.thw, 0.06); ctx.fill();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = pal.thw; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]);
+    if (opts.ringStrong) {
+      // Ausdruck: kräftige Linie mit hellem Saum, damit der Sperrradius auf jeder Karte unmissverständlich ist
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.stroke();
+      ctx.lineWidth = 4.5; ctx.strokeStyle = pal.thw; ctx.setLineDash([18, 8]); ctx.stroke(); ctx.setLineDash([]);
+    } else { ctx.lineWidth = 2.5; ctx.strokeStyle = pal.thw; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]); }
   }
   if (opts.labels && s > 0.9) drawLabels(ctx, roads, sx, sy, s, W, H, pal, opts.labelSize || 12);
 

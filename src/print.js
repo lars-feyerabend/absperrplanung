@@ -16,9 +16,14 @@ const CSS = `
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; background: #E3E6EB; color: #14213D; font: 9.5pt/1.35 "Inter", "Segoe UI", Arial, sans-serif; }
-.toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #14213D; color: #fff; font-size: 11pt; }
-.toolbar button { font: 700 12pt "Inter", Arial, sans-serif; padding: 8px 18px; border: 0; border-radius: 6px; background: #fff; color: #003399; cursor: pointer; }
-.toolbar span { opacity: .8; }
+.toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: #14213D; color: #fff; font-size: 10.5pt; }
+.toolbar .txt { opacity: .8; min-width: 0; }
+.toolbar .grow { flex: 1; }
+.toolbar .msg { font-weight: 600; white-space: nowrap; }
+.toolbar button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; font: 650 11pt "Inter", Arial, sans-serif; padding: 8px 16px; border: 1px solid rgba(255,255,255,.55); border-radius: 6px; background: transparent; color: #fff; cursor: pointer; }
+.toolbar button.primary { background: #fff; border-color: #fff; color: #003399; }
+.toolbar button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.toolbar button:disabled { opacity: .6; cursor: default; }
 .sheet { width: 210mm; margin: 10mm auto; padding: 12mm; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
 h1 { font: 700 18pt/1.15 "Inter", Arial, sans-serif; letter-spacing: -.01em; margin: 0 0 1mm; }
 .sub { color: #4A5263; margin: 0 0 4mm; font-size: 10.5pt; }
@@ -67,26 +72,31 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 /* Druckbereich A4 hochkant: 297 mm minus 2 x 12 mm Rand = 273 mm; 1 mm Luft gegen Rundung der Druck-Engines */
 .card { break-before: page; page-break-before: always; height: 272mm; display: flex; flex-direction: column; overflow: hidden; }
 .sheet.cardsheet { padding: 12mm; }
-.chead { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; border-bottom: .8mm solid #14213D; padding-bottom: 2.5mm; }
-.chead .post { font: 700 24pt/1 "Inter", Arial, sans-serif; display: flex; align-items: center; gap: 4mm; }
-.chead .post i { display: inline-block; width: 7mm; height: 7mm; border-radius: 50%; }
-.chead .funk { width: 70mm; }
-.chead .funk label { font-size: 8.5pt; color: #4A5263; }
+/* Kopf als Kasten: links der Posten, rechts Felder zum Ausfüllen mit der Beschriftung in der Ecke (Maintainer) */
+.chead { display: grid; grid-template-columns: 1fr 1fr 46mm; border: .6mm solid #14213D; min-height: 22mm; }
+.chead > div { position: relative; padding: 2mm 3mm; }
+.chead > div + div { border-left: .4mm solid #14213D; }
+.chead .post { font: 700 24pt/1 "Inter", Arial, sans-serif; display: flex; align-items: center; }
+.chead label { position: absolute; left: 2.5mm; top: 1.5mm; font-size: 8pt; color: #4A5263; }
+.chead input.f { border: 0; font-size: 14pt; padding: 7mm 0 0; height: 100%; }
+.chead .time { padding-top: 7mm; font-size: 12pt; }
+.chead .time input.f { width: 16mm; padding: 0; font-size: 14pt; text-align: center; border-bottom: .3mm solid #9AA1AD; height: auto; }
 .cloc { margin: 3mm 0 0; font: 600 14pt/1.25 "Inter", Arial, sans-serif; }
 .ckind { color: #4A5263; font-size: 10pt; margin: 1mm 0 0; }
 .coords { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 3.5mm 0; }
-.coords div { border: .5mm solid #14213D; border-radius: 2mm; padding: 2mm 3mm; }
+.coords div { border: .5mm solid #14213D; padding: 2mm 3mm; }
 .coords span { display: block; font-size: 8.5pt; color: #4A5263; }
 .coords b.sec { color: #4A5263; font-weight: 500; }
 .coords b { display: block; font: 600 16pt/1.15 "IBM Plex Mono", monospace; white-space: nowrap; }
 .cmap { flex: 1; min-height: 0; border: .3mm solid #9AA1AD; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #F2F1EC; }
 .cmap img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.cfoot { display: grid; grid-template-columns: 1fr 52mm; gap: 6mm; margin-top: 3.5mm; }
-.cfoot h3 { font: 700 11pt "Inter", Arial, sans-serif; margin: 0 0 1mm; }
-.cfoot .names input.f { font-size: 11pt; margin-bottom: 2mm; }
-.cfoot .arr { font-size: 10pt; }
-.cfoot .arr .time input.f { width: 18mm; font-size: 12pt; }
-.note-lines input.f { margin-bottom: 2mm; }
+.cfoot { margin-top: 3.5mm; }
+.cfoot h3 { font: 700 11pt "Inter", Arial, sans-serif; margin: 0 0 1.5mm; }
+/* Eingesetzte Kräfte als nummerierte Liste, bei vielen Kräften in Spalten */
+.nlist { column-gap: 8mm; }
+.nlist div { display: flex; align-items: baseline; gap: 2mm; break-inside: avoid; margin-bottom: 2mm; }
+.nlist span { font: 600 10.5pt "IBM Plex Mono", monospace; min-width: 6mm; text-align: right; color: #4A5263; }
+.nlist input.f { font-size: 11pt; }
 @media print {
   body { background: #fff; }
   .toolbar { display: none; }
@@ -97,7 +107,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 
 // Verhalten des Druckfensters. Es wird vom öffnenden Fenster aus angehängt statt als Skript ins Druckfenster
 // geschrieben, weil die Electron-App eingebettete Skripte per Content-Security-Policy verbietet.
-function attachSync(w) {
+function attachSync(w, savePdf) {
   const doc = w.document;
   doc.addEventListener('input', (e) => {
     const k = e.target.getAttribute('data-k'); if (!k) return;
@@ -106,6 +116,17 @@ function attachSync(w) {
   doc.getElementById('doprint')?.addEventListener('click', () => {
     // erst drucken, wenn die Schriften geladen sind, sonst setzt der Browser Ersatzschriften ein
     (doc.fonts && doc.fonts.ready ? doc.fonts.ready : Promise.resolve()).then(() => w.print());
+  });
+  // PDF direkt speichern: der Hauptprozess setzt das Druckfenster als PDF und fragt nach dem Speicherort
+  const btn = doc.getElementById('dopdf'), msg = doc.getElementById('pmsg');
+  btn?.addEventListener('click', async () => {
+    btn.disabled = true; msg.textContent = 'PDF wird erstellt …';
+    try {
+      await (doc.fonts && doc.fonts.ready ? doc.fonts.ready : Promise.resolve());
+      const r = await savePdf();
+      msg.textContent = r ? `Gespeichert: ${r.name}` : '';
+    } catch (e) { msg.textContent = 'Das PDF ließ sich nicht speichern.'; console.warn(e); }
+    btn.disabled = false;
   });
 }
 
@@ -147,7 +168,8 @@ export function openPrintWindow(o) {
     const date = now.toLocaleDateString('de-DE') + ', ' + now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const sum = posts.reduce((s, p) => s + p.per, 0);
     const cLL = toGoogle(center.lat, center.lon);
-    const common = { R, tol, posts, marks, gray, symbolImage, entrances: o.entrances || null };
+    // Das Band der zulässigen Verschiebung dient nur der Verteilung der Posten und fehlt im Ausdruck; der Radius steht kräftig (Maintainer)
+    const common = { R, tol: 0, ringStrong: true, posts, marks, gray, symbolImage, entrances: o.entrances || null };
     // Übersicht: Bildfläche im Seitenverhältnis des Kartenfelds (204 × 164 mm)
     const OW = 1640, OH = 1318, os = Math.min(OW / (x2 - x1), OH / (y2 - y1));
     const ov = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, s: os };
@@ -155,7 +177,7 @@ export function openPrintWindow(o) {
     const overview = renderToDataURL(data, ov, OW, OH, { ...common, markScale: OW / 204 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
     const warn = o.unchecked ? 'Achtung: Ob die Linie dicht ist, ließ sich nicht prüfen.' : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
     const legendMarks = marks.filter((pm) => pm.m.name || pm.m.kind === 'text').map((pm) => `<div class="row${pm.m.kind === 'zeichen' ? ' z' : ''}"><img src="${swatch(pm.m, gray, symbolImage)}" alt=""><span>${esc(pm.m.kind === 'text' ? pm.m.text : pm.m.name)}<br><small>${esc(KINDS[pm.m.kind])}</small></span></div>`).join('');
-    const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 1.6; x.setLineDash([5, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();
+    const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 2.6; x.setLineDash([6, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();
     const postDot = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.fillStyle = gray ? '#333' : LIGHT.post; x.beginPath(); x.arc(24, 12, 7, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = '600 8px "IBM Plex Mono",monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('1', 24, 12.5); return c.toDataURL(); })();
     const hasSymbols = marks.some((pm) => pm.m.kind === 'zeichen');
 
@@ -176,23 +198,22 @@ export function openPrintWindow(o) {
       cards = posts.map((p, i) => {
         const v = { cx: p.x, cy: p.y, s: 1000 / 340 };
         const img = renderToDataURL(data, v, 1000, 760, { ...common, markScale: 1000 / 186 / 4, focus: i, labelSize: 14, grid: o.gridFor?.(v, 1000, 760), gridLeft: 0, gridTop: 0 }, 1.8);
-        const names = Array.from({ length: Math.max(1, p.per) }, (_, k) => `<input class="f" data-k="p${p.n}-n${k}" aria-label="Name Kraft ${k + 1}">`).join('');
+        const cols = p.per <= 3 ? 1 : p.per <= 8 ? 2 : 3;
+        const nlist = Array.from({ length: Math.max(1, p.per) }, (_, k) => `<div><span>${k + 1}.</span><input class="f" data-k="p${p.n}-n${k}" aria-label="Name Kraft ${k + 1}"></div>`).join('');
         return `<section class="sheet cardsheet"><div class="card">
           <div class="chead">
-            <div class="post"><i style="background:${dot(p)}"></i>Posten ${p.n}</div>
-            <div class="funk"><label>Funkrufname</label><input class="f" data-k="p${p.n}-funk"></div>
+            <div class="post">Posten ${p.n}</div>
+            <div><label>Funkrufname</label><input class="f" data-k="p${p.n}-funk" aria-label="Funkrufname"></div>
+            <div><label>Ankunft gemeldet</label>${timeField(`p${p.n}-an`)}</div>
           </div>
           <p class="cloc">${esc(p.desc.text)}</p>
           <p class="ckind">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}. Absperrung um ${esc(center.label)}, Radius ${fmt(R)} m.</p>
           <div class="coords">
             <div><span>UTMREF (WGS84)</span><b>${toUTMREF(p.lat, p.lon)}</b></div>
-            <div><span>Dezimalgrad wie bei Google Maps</span><b class="sec">${toGoogle(p.lat, p.lon)}</b></div>
+            <div><span>GPS / Google Maps</span><b class="sec">${toGoogle(p.lat, p.lon)}</b></div>
           </div>
           <div class="cmap"><img src="${img}" alt="Handkarte Posten ${p.n}"></div>
-          <div class="cfoot">
-            <div class="names"><h3>Eingesetzte Kräfte (${p.per})</h3>${names}</div>
-            <div class="arr"><h3>Ankunft gemeldet</h3>${timeField(`p${p.n}-an`)}<h3 style="margin-top:4mm">Notizen</h3><div class="note-lines"><input class="f"><input class="f"></div></div>
-          </div>
+          <div class="cfoot"><h3>Eingesetzte Kräfte</h3><div class="nlist" style="columns:${cols}">${nlist}</div></div>
         </div></section>`;
       }).join('');
     }
@@ -201,7 +222,7 @@ export function openPrintWindow(o) {
 <title>Postenliste ${esc(center.label)}, ${fmt(R)} m</title>
 <link rel="stylesheet" href="${FONTS_CSS}">
 <style>${CSS}</style></head><body>
-<div class="toolbar"><button id="doprint">Drucken / Als PDF speichern</button><span>Die erste Seite druckt quer. Felder lassen sich vor dem Druck ausfüllen oder leer drucken; Namen und Zeiten werden zwischen Liste und Handkarten abgeglichen.</span></div>
+<div class="toolbar"><span class="txt">Die erste Seite ist quer. Felder lassen sich vorher ausfüllen oder leer drucken; Namen und Zeiten gleichen sich zwischen Liste und Handkarten ab.</span><span class="grow"></span><span class="msg" id="pmsg" aria-live="polite"></span>${o.savePdf ? `<button id="dopdf" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>PDF speichern</button>` : ''}<button id="doprint" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="1.5"/><path d="M7 14h10v6H7z"/></svg>Drucken</button></div>
 <section class="sheet quer">
   <div class="qhead"><h1>Lageübersicht Absperrung</h1><p>${esc(center.label)}${center.sub ? ', ' + esc(center.sub) : ''}<br>Erstellt am ${date}</p></div>
   <div class="qbody">
@@ -243,6 +264,6 @@ export function openPrintWindow(o) {
 ${cards}
 </body></html>`;
     w.document.open(); w.document.write(html); w.document.close();
-    attachSync(w);
+    attachSync(w, o.savePdf);
   }).catch((e) => { w.document.body.textContent = 'Die Postenliste ließ sich nicht erstellen: ' + String(e.message || e); });
 }

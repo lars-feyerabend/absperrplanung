@@ -71,7 +71,7 @@
       <div class="placebar" id="placebar"></div>
       <div class="info" id="info" role="dialog" aria-label="Posten"></div>
       <div class="scale" id="scale"><i></i><span></span></div>
-      <div class="coordbox" id="coordbox"><span class="c1" id="cutm">Mauszeiger über die Karte bewegen</span><span class="c2"><span id="cdeg"></span><kbd id="copyhint" title="Dezimalgrad unter dem Mauszeiger kopieren">⌘C kopieren</kbd></span></div>
+      <div class="coordbox" id="coordbox"><span class="c1" id="cutm">Mauszeiger über die Karte bewegen</span><span class="c2" id="cdeg"></span></div>
       <div class="loading" id="loading">Lade Kartendaten …</div>
     </div>
 
@@ -139,6 +139,7 @@
     <span id="sum"></span>
     <span id="flash" aria-live="polite"></span>
     <span class="grow"></span>
+    <span id="copyhint" hidden><kbd>⌘C</kbd> kopiert die Koordinaten unter dem Mauszeiger</span>
     <span id="datasrc"></span>
     <span class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</span>
   </footer>
@@ -158,14 +159,14 @@
 </dialog>
 
 <dialog id="zdlg" class="dlg zdlg" aria-labelledby="ztitle">
-  <div class="dlghead"><h2 id="ztitle">Taktisches Zeichen</h2><button class="x" id="zclose" type="button" aria-label="Schließen">×</button></div>
+  <div class="dlghead"><h2 id="ztitle">Taktisches Zeichen</h2><button class="x" id="zclose" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="zfilter"><div class="pill zsearch"><svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="zq" type="search" placeholder="Suchen, z. B. Zugtrupp, Hubschrauber, Sperre" aria-label="Zeichen suchen"></div><select id="zgroup" aria-label="Zu Gruppe springen"></select></div>
   <div class="zlist" id="zlist"></div>
   <p class="dlgfoot">Taktische Zeichen von Jonas Köritz und Mitwirkenden (jonas-koeritz/Taktische-Zeichen), gemeinfrei (CC0 1.0).</p>
 </dialog>
 
 <dialog id="printdlg" class="dlg printdlg" aria-labelledby="printtitle">
-  <div class="dlghead"><h2 id="printtitle">Postenliste erzeugen</h2><button class="x" id="printclose" type="button" aria-label="Schließen">×</button></div>
+  <div class="dlghead"><h2 id="printtitle">Postenliste erzeugen</h2><button class="x" id="printclose" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <label class="opt"><input type="checkbox" id="withmaps"><span>Handkarten<small>Je Posten eine Seite DIN A4 mit Karte</small></span></label>
   <label class="opt"><input type="checkbox" id="bw"><span>Für Schwarzweiß-Druck optimieren<small>Karte, Markierungen und Zeichen in Graustufen</small></span></label>
   <p class="warnbox" id="printwarn" hidden></p>
@@ -173,7 +174,7 @@
 </dialog>
 
 <dialog id="optdlg" class="dlg optdlg" aria-labelledby="opttitle">
-  <div class="dlghead"><h2 id="opttitle">Optionen der Berechnung</h2><button class="x" id="optclose" type="button" aria-label="Schließen">×</button></div>
+  <div class="dlghead"><h2 id="opttitle">Optionen der Berechnung</h2><button class="x" id="optclose" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <h3>Wegearten und Besetzung je Posten</h3>
   <table>
     <thead><tr><th>Wegeart</th><th class="n">Posten</th><th class="n">Kräfte</th></tr></thead>
@@ -192,7 +193,7 @@
 </dialog>
 
 <dialog id="regdlg" class="dlg regdlg" aria-labelledby="regtitle">
-  <div class="dlghead"><h2 id="regtitle">Regionen</h2><div class="dlghead-r"><button class="btn sm" id="regupdall" type="button">Alle aktualisieren</button><button class="x" id="regclose" type="button" aria-label="Schließen">×</button></div></div>
+  <div class="dlghead"><h2 id="regtitle">Regionen</h2><div class="dlghead-r"><button class="btn sm" id="regupdall" type="button">Alle aktualisieren <span class="badge" id="regcount"></span></button><button class="x" id="regclose" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
   <div class="regfilter"><div class="pill"><svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="regq" type="search" placeholder="Region suchen, z. B. Köln, Bayern, Limburg" aria-label="Region suchen"></div></div>
   <div class="regcols" id="regcols"></div>
   <p class="regmsg" id="regmsg" aria-live="polite"></p>

@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('absperr', {
   newPlan: () => ipcRenderer.invoke('plan:new'),
   setDirty: (v) => ipcRenderer.send('plan:dirty', !!v),
   copy: (text) => ipcRenderer.invoke('clip:write', String(text)),
+  // Das zuletzt geöffnete Druckfenster als PDF speichern; den Speicherort wählt der Nutzer im Dialog des Systems
+  savePdf: () => ipcRenderer.invoke('print:pdf'),
   onMenu: (fn) => {
     const h = (_, cmd) => fn(cmd);
     ipcRenderer.on('menu', h);

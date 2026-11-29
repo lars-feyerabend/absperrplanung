@@ -55,7 +55,8 @@ export function initTools(bar, flyout, { onPick }) {
       it.onclick = () => { current.set(g[0], t); hide(); for (const x of buttons) if (x.g === g) x.paint(); onPick(t); };
       flyout.appendChild(it);
     }
-    const r = anchor.getBoundingClientRect(), host = flyout.offsetParent?.getBoundingClientRect() || { left: 0, top: 0 };
+    // Bezug ist der Kartenbereich, in dem die Auswahl liegt; offsetParent wäre bei verborgener Auswahl leer
+    const r = anchor.getBoundingClientRect(), host = flyout.parentElement.getBoundingClientRect();
     flyout.style.left = (r.right - host.left + 8) + 'px'; flyout.style.top = (r.top - host.top) + 'px';
     flyout.hidden = false; flyout.querySelector('[aria-current]')?.focus();
   }
