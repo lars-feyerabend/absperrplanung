@@ -195,8 +195,6 @@ export function openPrintWindow(o) {
     let cards = '';
     if (withMaps) {
       cards = posts.map((p, i) => {
-        const v = { cx: p.x, cy: p.y, s: 1000 / 340 };
-        const img = renderToDataURL(data, v, 1000, 760, { ...common, markScale: 1000 / 186 / 4, focus: i, labelSize: 14, grid: o.gridFor?.(v, 1000, 760), gridLeft: 0, gridTop: 0 }, 1.8);
         const cols = p.per <= 3 ? 1 : p.per <= 8 ? 2 : 3;
         const nlist = Array.from({ length: Math.max(1, p.per) }, (_, k) => `<div><span>${k + 1}.</span><input class="f" data-k="p${p.n}-n${k}" aria-label="Name Kraft ${k + 1}"></div>`).join('');
         return `<section class="sheet cardsheet"><div class="card">
@@ -211,7 +209,7 @@ export function openPrintWindow(o) {
             <div><span>UTMREF (WGS84)</span><b>${toUTMREF(p.lat, p.lon)}</b></div>
             <div><span>GPS / Google Maps</span><b class="sec">${toGoogle(p.lat, p.lon)}</b></div>
           </div>
-          <div class="cmap"><img src="${img}" alt="Handkarte Posten ${p.n}"></div>
+          <div class="cmap" data-i="${i}"><img alt="Handkarte Posten ${p.n}"></div>
           <div class="cfoot"><h3>Eingesetzte Kräfte</h3><div class="nlist" style="columns:${cols}">${nlist}</div></div>
         </div></section>`;
       }).join('');
@@ -264,5 +262,15 @@ ${cards}
 </body></html>`;
     w.document.open(); w.document.write(html); w.document.close();
     attachSync(w, o.savePdf);
+    // Handkarten erst nach dem Satz zeichnen: Das Kartenfeld ist so hoch, wie Kopf, Beschreibung und Kräfteliste Platz
+    // lassen. Das Bild bekommt genau dieses Seitenverhältnis und füllt das Feld ohne Leerstreifen (Maintainer).
+    return (w.document.fonts?.ready || Promise.resolve()).then(() => {
+      for (const box of w.document.querySelectorAll('.cmap[data-i]')) {
+        const i = +box.dataset.i, p = posts[i], r = box.getBoundingClientRect();
+        const W = 1000, H = Math.max(400, Math.round(W * r.height / Math.max(1, r.width)));
+        const v = { cx: p.x, cy: p.y, s: W / 340 }; // 340 m über die Breite des Felds
+        box.querySelector('img').src = renderToDataURL(data, v, W, H, { ...common, markScale: W / 186 / 4, focus: i, labelSize: 14, grid: o.gridFor?.(v, W, H), gridLeft: 0, gridTop: 0 }, 1.8);
+      }
+    });
   }).catch((e) => { w.document.body.textContent = 'Die Postenliste ließ sich nicht erstellen: ' + String(e.message || e); });
 }
