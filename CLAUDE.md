@@ -45,7 +45,7 @@ npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 
 ## Regeln
 
-- **Einzige Abhängigkeit ist Electron** (ADR-0005), nur für die Entwicklung; die Oberfläche bleibt ES-Module ohne Build. Jede weitere Abhängigkeit nur nach ausdrücklicher Entscheidung. Neue Versionen frühestens zwei Wochen nach Veröffentlichung, mit exakter Versionsnummer.
+- **Einzige Abhängigkeit ist Electron** (ADR-0005), nur für die Entwicklung; die Oberfläche bleibt ES-Module ohne Build. Jede weitere Abhängigkeit nur nach ausdrücklicher Entscheidung.
 - 🔴 **Kein Ort nach außen** (ADR-0005, ADR-0006): Die Oberfläche hat keinen Netzzugang (Protokoll `app://`, Content-Security-Policy, Netzsperre im Hauptprozess). Nur `electron/regions.mjs` spricht mit dem Netz, und nur mit `download.geofabrik.de`. Kein Mittelpunkt wird gespeichert. Nach jeder Änderung an Netz oder Speicherung `npm run test:app` laufen lassen.
 - **Electron und lsof scheitern in der Sandbox von Claude Code** (Mach-Ports, fremde Prozesse); die App und `test/app.mjs` laufen nur außerhalb. Vor einem neuen Lauf prüfen, dass keine alte Test-Instanz mehr auf Port 9335 hängt.
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten dürfen nie still als vollständig gelten: Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht (ADR-0006). Jede Änderung am Paketformat muss den Abgleich mit den Daten vom 15.11.2026 bestehen (`REGION_DIR=… npm test`).

@@ -4,7 +4,7 @@ import { app, utilityProcess } from 'electron';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, createWriteStream, statSync, copyFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, appendFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { get } from 'node:https';
 import { brotliDecompressSync } from 'node:zlib';
@@ -24,6 +24,8 @@ function request(url, { onData, maxRedirects = 3 } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     if (u.protocol !== 'https:' || u.hostname !== GEOFABRIK_HOST) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
+    // Jede Anfrage ins Netz steht in netz.log im Datenordner, damit nachprüfbar bleibt, was die App geladen hat
+    appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} ${u.href}\n`).catch(() => {});
     get(u, { headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
         res.resume(); resolve(request(new URL(res.headers.location, u).href, { onData, maxRedirects: maxRedirects - 1 })); return;
@@ -114,16 +116,19 @@ export async function coverage(lat, lon, r) {
   const res = coverageOf(polys, lat, lon, r);
   if (res.covered) return { covered: true };
   let missing = null;
-  try { missing = await smallestRegionFor(res.outside); } catch { /* offline: dann ohne Vorschlag */ }
+  try { missing = await smallestRegionFor(res.outside); } catch { /* Verzeichnis nicht auf der Platte: dann ohne Vorschlag */ }
   return { covered: false, missing };
 }
 
 // ---------- Verzeichnis von Geofabrik ----------
-async function catalogFull() {
+// online: false liest nur das zuletzt geladene Verzeichnis von der Platte. So bleibt das Planen ohne Netz;
+// das Verzeichnis kommt beim Öffnen des Dialogs, beim Laden und beim Übernehmen einer Region.
+async function catalogFull({ online = true } = {}) {
   if (cache.index) return cache.index;
   const f = join(root(), 'geofabrik-index.json');
+  if (!online && !existsSync(f)) throw new Error('Regionsverzeichnis noch nicht geladen');
   const fresh = existsSync(f) && Date.now() - statSync(f).mtimeMs < 7 * 864e5;
-  if (!fresh) { try { writeFileSync(f, await fetchText(INDEX_URL)); } catch (e) { if (!existsSync(f)) throw e; } }
+  if (online && !fresh) { try { writeFileSync(f, await fetchText(INDEX_URL)); } catch (e) { if (!existsSync(f)) throw e; } }
   cache.index = JSON.parse(readFileSync(f, 'utf8')).features;
   return cache.index;
 }
@@ -134,7 +139,7 @@ export async function catalog() {
   return feats.map((f) => f.properties).filter((p) => p.urls?.pbf && inEurope(p)).map(({ id, name, parent }) => ({ id, name, parent }));
 }
 async function smallestRegionFor(points) {
-  const feats = await catalogFull(); let best = null;
+  const feats = await catalogFull({ online: false }); let best = null; // beim Planen nie ins Netz
   for (const f of feats) {
     const g = f.geometry; if (!g || !f.properties.urls?.pbf) continue;
     const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).map((pl) => pl.map((ring, i) => ({ hole: i > 0, pts: ring })));

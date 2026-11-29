@@ -56,11 +56,11 @@ REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 
 | Dienst | Wofür | Betreiber | Server | Adresse im Code |
 |---|---|---|---|---|
-| Geofabrik Download | Regionsverzeichnis, Auszüge, Umrisse, tägliche Änderungsdateien; nur beim Laden und Aktualisieren einer Region und für den Vorschlag einer fehlenden Region | Geofabrik GmbH, Karlsruhe, Deutschland | Hetzner, Finnland | `https://download.geofabrik.de` (`electron/regions.mjs`) |
+| Geofabrik Download | Regionsverzeichnis, Auszüge, Umrisse, tägliche Änderungsdateien; nur beim Öffnen des Dialogs „Regionen“ und beim Laden, Übernehmen oder Aktualisieren einer Region. Den Vorschlag einer fehlenden Region beim Planen sucht die App im zuletzt geladenen Verzeichnis auf der Platte, ohne Netz | Geofabrik GmbH, Karlsruhe, Deutschland | Hetzner, Finnland | `https://download.geofabrik.de` (`electron/regions.mjs`) |
 
 Serverstandort geprüft am 29.11.2026 über die IP-Adressen und die RIPE-Datenbank. An Geofabrik geht dabei nur, welche Region geladen wird, nie ein Mittelpunkt.
 
-**Wie das abgesichert ist:** Die Oberfläche läuft über ein eigenes Protokoll (`app://`) mit einer Content-Security-Policy, die keine fremden Adressen erlaubt. Zusätzlich bricht der Hauptprozess jede Anfrage der Oberfläche ab, die nicht zur App gehört, und schreibt sie in `netzsperre.log` im Datenordner. Nur der Hauptprozess spricht mit dem Netz, und nur mit `download.geofabrik.de`. Die App hat keinen automatischen Updater und keine Rechtschreibprüfung (die Wörterbücher kämen sonst von Google).
+**Wie das abgesichert ist:** Die Oberfläche läuft über ein eigenes Protokoll (`app://`) mit einer Content-Security-Policy, die keine fremden Adressen erlaubt. Zusätzlich bricht der Hauptprozess jede Anfrage der Oberfläche ab, die nicht zur App gehört, und schreibt sie in `netzsperre.log` im Datenordner. Nur der Hauptprozess spricht mit dem Netz, und nur mit `download.geofabrik.de`; jede dieser Anfragen steht mit Uhrzeit in `netz.log` im Datenordner. Die App hat keinen automatischen Updater und keine Rechtschreibprüfung (die Wörterbücher kämen sonst von Google).
 
 **Nicht verwendet:** kein Overpass und kein Photon mehr (bis 29.11.2026 im Einsatz, ADR-0002, ADR-0003), keine Kachelserver (die Karte zeichnet die App selbst), keine Schriftdienste (Barlow liegt unter `fonts/`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps), keine Analyse- oder Werbedienste.
 

@@ -48,7 +48,7 @@ Anlass war die Frage, ob vorgerenderte Kartenkacheln das Laden beim Start beschl
 Mit ADR-0005 arbeitet die App offline aus Regionspaketen. Damit ändert sich die Liste der Dienste:
 
 - **Entfallen:** die drei Overpass-Server (FOSSGIS und Private.coffee), Photon (komoot) für Suche und Rückwärtssuche und der Link „Auf karte.openstreetmap.de zeigen“. Der Link schickte bei einem Klick die Position eines Postens an einen Dritten; die Koordinaten bleiben im Infofenster stehen.
-- **Neu:** Geofabrik Download (Geofabrik GmbH, Karlsruhe; Server bei Hetzner in Finnland, geprüft am 29.11.2026 über die RIPE-Datenbank). Die App lädt dort nur, wenn eine Region geladen oder aktualisiert wird oder um eine fehlende Region vorzuschlagen; an Geofabrik geht dabei nur, welche Region gemeint ist, nie ein Mittelpunkt.
+- **Neu:** Geofabrik Download (Geofabrik GmbH, Karlsruhe; Server bei Hetzner in Finnland, geprüft am 29.11.2026 über die RIPE-Datenbank). Die App lädt dort nur, wenn der Dialog „Regionen“ geöffnet oder eine Region geladen, übernommen oder aktualisiert wird; den Vorschlag einer fehlenden Region beim Planen sucht sie im zuletzt geladenen Verzeichnis auf der Platte, ohne Netz; an Geofabrik geht dabei nur, welche Region gemeint ist, nie ein Mittelpunkt.
 - **Lizenzlink:** öffnet weiterhin `https://www.openstreetmap.org/copyright`, jetzt im Browser des Systems. Die Netzsperre der App lässt keine andere Adresse auf diesem Weg zu.
 - **Nur für die Entwicklung:** npm und GitHub (USA) liefern Electron beim Installieren; die Releases sollen auf GitHub erscheinen. Das betrifft nicht die laufende App und verrät nichts über einen Einsatz.
 

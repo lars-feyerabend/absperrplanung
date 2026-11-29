@@ -81,10 +81,13 @@ const posts = +(await ev(`document.getElementById('nposts').textContent`));
 ok(posts > 0, `Posten bei 300 m: ${posts}, Einsatzkräfte ${await ev(`document.getElementById('npeople').textContent`)}`);
 ok(await ev(`document.getElementById('datasrc').textContent.startsWith('Kartendaten: ')`), 'Herkunft und Stand der Daten angezeigt');
 
+const netLog = () => (existsSync(join(userData, 'netz.log')) ? readFileSync(join(userData, 'netz.log'), 'utf8').trim().split('\n').filter(Boolean) : []);
+const before = netLog().length;
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(RAND)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.getElementById('status').className.includes('err')`, 20000);
 const rand = await ev(`({ status: document.getElementById('status').innerText.replace(/\\n/g, ' | '), posten: document.getElementById('nposts').textContent })`);
 ok(rand.status.includes('Hier rechnet die App nicht') && rand.posten === '0', `Regionsrand bei ${RAND}: ${rand.status}`);
+ok(netLog().length === before, `Planen am Regionsrand ohne Anfrage ins Netz (${netLog().length - before} neue Einträge in netz.log)`);
 
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(UTMREF)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.getElementById('csub').textContent.includes('UTMREF') && document.getElementById('nposts').textContent !== '0'`);
@@ -122,6 +125,7 @@ ok(!existsSync(log) || !readFileSync(log, 'utf8').trim(), `Netzsperre musste nic
 const geofabrik = new Set((await lookup('download.geofabrik.de', { all: true })).map((a) => a.address));
 const foreign = [...remotes].filter((ip) => !geofabrik.has(ip) && !/^(127\.|::1$|::ffff:127\.)/.test(ip));
 ok(foreign.length === 0, `Verbindungen der App: ${[...remotes].join(', ') || 'keine'}${foreign.length ? ' – fremd: ' + foreign.join(', ') : ''}`);
+ok(netLog().every((l) => l.includes('https://download.geofabrik.de/')), `netz.log: ${netLog().length} Anfragen, alle an download.geofabrik.de`);
 ok(errors.length === 0, `keine Skriptfehler in der Oberfläche${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 await Promise.race([send('Browser.close'), sleep(1000)]); // die Verbindung endet mit dem Schließen, eine Antwort kommt nicht immer
