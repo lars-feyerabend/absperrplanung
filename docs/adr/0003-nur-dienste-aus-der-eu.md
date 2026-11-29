@@ -1,6 +1,6 @@
 # ADR-0003: Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland
 
-- **Status:** Angenommen; Nachtrag 15.11.2026: Lizenzlink zu openstreetmap.org bleibt (Maintainer); Nachtrag 29.11.2026: Großbritannien zugelassen (Maintainer); zweiter Nachtrag 29.11.2026: Overpass und Photon entfallen, Geofabrik kommt hinzu
+- **Status:** Angenommen; Nachtrag 15.11.2026: Lizenzlink zu openstreetmap.org bleibt (Maintainer); Nachtrag 29.11.2026: Großbritannien zugelassen (Maintainer); zweiter Nachtrag 29.11.2026: Overpass und Photon entfallen, Geofabrik kommt hinzu; dritter Nachtrag 29.11.2026: Spiegel der GWDG für Weiterleitungen von Geofabrik
 - **Datum:** 15.11.2026
 - **Entschieden von:** Maintainer („verwende auf jeden Fall nur APIs aus der EU, vorzugsweise Deutschland. Bezugspunkte zu Nicht-EU-Ländern sind absolut tabu“); Auswahl der Ersatzdienste durch Claude
 - **Quelle:** Sitzung vom 15.11.2026; Prüfung der IP-Adressen über die RIPE-Datenbank am selben Tag
@@ -52,3 +52,10 @@ Mit ADR-0005 arbeitet die App offline aus Regionspaketen. Damit ändert sich die
 - **Lizenzlink:** öffnet weiterhin `https://www.openstreetmap.org/copyright`, jetzt im Browser des Systems. Die Netzsperre der App lässt keine andere Adresse auf diesem Weg zu.
 - **Nur für die Entwicklung:** npm und GitHub (USA) liefern Electron beim Installieren; die Releases sollen auf GitHub erscheinen. Das betrifft nicht die laufende App und verrät nichts über einen Einsatz.
 
+## Dritter Nachtrag 29.11.2026: Spiegel der GWDG
+
+Geofabrik leitet große Auszüge mit dem Status 307 auf einen Spiegel weiter, etwa `germany-latest.osm.pbf` (4,9 GB) und `europe-latest.osm.pbf` auf `https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/`. Die App erlaubte nur `download.geofabrik.de`, deshalb ließ sich Deutschland als Ganzes nicht laden.
+
+- **Prüfung (Claude, 29.11.2026):** Betreiber ist die Gesellschaft für wissenschaftliche Datenverarbeitung mbH Göttingen (Impressum, Handelsregister beim Amtsgericht Göttingen). `ftp.gwdg.de` zeigt auf `ftp6.gwdg.de` mit 134.76.12.6 und 2a06:93c7:f0::f79; laut RIPE-Datenbank liegen beide in Netzen der GWDG in Göttingen, Deutschland (134.76.0.0/16 „GWDG“, 2a06:93c7::/40 „GOENETServer“, AS207592).
+- **Entscheidung (Maintainer):** Der Spiegel ist erlaubt, aber nur als Ziel einer Weiterleitung von Geofabrik und nur unterhalb des Geofabrik-Ordners (`MIRRORS` in `electron/regions.mjs`). Die App ruft ihn nie von sich aus auf. Auch diese Anfragen stehen in `netz.log`.
+- **Verworfen:** Deutschland als Ganzes im Dialog sperren und auf die Bundesländer verweisen (Empfehlung von Claude, weil ein Regierungsbezirk für eine Absperrung reicht und kein neuer Host nötig wäre).

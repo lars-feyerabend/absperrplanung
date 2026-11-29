@@ -209,7 +209,7 @@ ok(!existsSync(log) || !readFileSync(log, 'utf8').trim(), `Netzsperre musste nic
 const geofabrik = new Set((await lookup('download.geofabrik.de', { all: true })).map((a) => a.address));
 const foreign = [...remotes].filter((ip) => !geofabrik.has(ip) && !/^(127\.|::1$|::ffff:127\.)/.test(ip));
 ok(foreign.length === 0, `Verbindungen der App: ${[...remotes].join(', ') || 'keine'}${foreign.length ? ' – fremd: ' + foreign.join(', ') : ''}`);
-ok(netLog().every((l) => l.includes('https://download.geofabrik.de/')), `netz.log: ${netLog().length} Anfragen, alle an download.geofabrik.de`);
+ok(netLog().every((l) => l.includes('https://download.geofabrik.de/') || l.includes('https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/')), `netz.log: ${netLog().length} Anfragen, alle an download.geofabrik.de oder dessen Spiegel`);
 ok(errors.length === 0, `keine Skriptfehler in der Oberfläche${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 await Promise.race([send('Browser.close'), sleep(1000)]); // die Verbindung endet mit dem Schließen, eine Antwort kommt nicht immer

@@ -1,5 +1,6 @@
 // Verwaltung der Regionen im Hauptprozess (ADR-0005): Verzeichnis von Geofabrik, Laden, Aktualisieren,
-// Löschen, Zellen lesen, Suche und Abdeckung. Netzzugriff ausschließlich auf download.geofabrik.de.
+// Löschen, Zellen lesen, Suche und Abdeckung. Netzzugriff ausschließlich auf download.geofabrik.de und, wenn Geofabrik
+// dorthin weiterleitet, auf dessen Spiegel bei der GWDG.
 import { app, utilityProcess } from 'electron';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,22 +14,31 @@ import { parsePoly, coverage as coverageOf, inPoly } from '../src/coverage.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const GEOFABRIK_HOST = 'download.geofabrik.de';
+// Geofabrik leitet große Auszüge (etwa ganz Deutschland) auf den Spiegel der GWDG in Göttingen um. Geprüft am 29.11.2026
+// nach ADR-0003 (Betreiber GWDG mbH Göttingen, Adressen laut RIPE in Netzen der GWDG in Deutschland), erlaubt vom Maintainer.
+// Der Spiegel ist nur als Ziel einer Weiterleitung von Geofabrik erlaubt und nur unterhalb seines Geofabrik-Ordners.
+export const MIRRORS = [{ host: 'ftp.gwdg.de', path: '/pub/misc/openstreetmap/download.geofabrik.de/' }];
+function allowed(u, viaRedirect) {
+  if (u.protocol !== 'https:') return false;
+  if (u.hostname === GEOFABRIK_HOST) return true;
+  return viaRedirect && MIRRORS.some((m) => u.hostname === m.host && u.pathname.startsWith(m.path));
+}
 const INDEX_URL = `https://${GEOFABRIK_HOST}/index-v1.json`;
 const MAX_DIFFS = 45; // mehr Tage Rückstand: lieber den Auszug neu laden
 
 const root = () => { const d = join(app.getPath('userData'), 'regionen'); mkdirSync(d, { recursive: true }); return d; };
 const dirOf = (id) => join(root(), id.replace(/[^a-z0-9_-]/gi, '_'));
 
-// ---------- Netz: nur Geofabrik ----------
-function request(url, { onData, maxRedirects = 3 } = {}) {
+// ---------- Netz: nur Geofabrik und, als Ziel einer Weiterleitung, dessen Spiegel ----------
+function request(url, { onData, maxRedirects = 3, redirected = false } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    if (u.protocol !== 'https:' || u.hostname !== GEOFABRIK_HOST) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
+    if (!allowed(u, redirected)) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
     // Jede Anfrage ins Netz steht in netz.log im Datenordner, damit nachprüfbar bleibt, was die App geladen hat
     appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} ${u.href}\n`).catch(() => {});
     get(u, { headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
-        res.resume(); resolve(request(new URL(res.headers.location, u).href, { onData, maxRedirects: maxRedirects - 1 })); return;
+        res.resume(); resolve(request(new URL(res.headers.location, u).href, { onData, maxRedirects: maxRedirects - 1, redirected: true })); return;
       }
       if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode} für ${u.pathname}`)); return; }
       resolve(res);
@@ -159,14 +169,14 @@ export async function size(id) {
 // Größen der Auszüge für die Liste im Dialog: HEAD-Anfragen an Geofabrik, höchstens vier zugleich, für eine Woche in
 // groessen.json zwischengespeichert. Auch diese Anfragen stehen in netz.log.
 let sizeCache = null;
-function headSize(url, redirects = 3) {
+function headSize(url, redirects = 3, redirected = false) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    if (u.protocol !== 'https:' || u.hostname !== GEOFABRIK_HOST) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
+    if (!allowed(u, redirected)) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
     appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} HEAD ${u.href}\n`).catch(() => {});
     const req = httpsRequest(u, { method: 'HEAD', headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
       res.resume();
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { resolve(headSize(new URL(res.headers.location, u).href, redirects - 1)); return; }
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { resolve(headSize(new URL(res.headers.location, u).href, redirects - 1, true)); return; }
       resolve(res.statusCode === 200 ? Number(res.headers['content-length']) || null : null);
     });
     req.on('error', reject); req.setTimeout(15000, () => req.destroy(new Error('Zeitüberschreitung'))); req.end();

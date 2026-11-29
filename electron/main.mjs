@@ -1,6 +1,6 @@
 // Electron-Hauptprozess der Absperrplanung (ADR-0005).
 // Die Oberfläche läuft über das eigene Protokoll app:// und hat keinen Netzzugang. Nur dieser Prozess
-// spricht mit dem Netz, und nur mit download.geofabrik.de (electron/regions.mjs).
+// spricht mit dem Netz, und nur mit download.geofabrik.de und dessen Spiegel bei der GWDG (electron/regions.mjs).
 import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog, clipboard, nativeImage } from 'electron';
 import { join, dirname, normalize, extname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
