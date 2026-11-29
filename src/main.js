@@ -1,10 +1,10 @@
 import { CATS, buildNetwork, plan, total, roadKind } from './plan.js';
 import { makeDescriber } from './describe.js';
-import { renderMap, paletteFromCSS, catColor } from './render.js';
+import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
-import { loadAreaFromRegions, cellsAround, R_WAYS } from './region.js';
+import { loadAreaFromRegions, cellsAround, cellsInBox, loadCellsArea, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -207,6 +207,35 @@ function hideInfo() { $('info').classList.remove('on'); }
 // ---------- Karte ----------
 const cv = $('map'), ctx = cv.getContext('2d'), wrap = $('mapwrap');
 const view = { cx: 0, cy: 0, s: 0.5 };
+
+// ---------- Kartendetails nach Ausschnitt (ADR-0007) ----------
+// Ab dem Detailmaßstab lädt die Karte die Zellen des sichtbaren Ausschnitts nach, damit Markierungen auch weit
+// außerhalb der Absperrung auf einer echten Karte liegen. Zellen bleiben in einem kleinen Zwischenspeicher.
+const VIEW_CELLS_MAX = 16, CELL_CACHE_MAX = 40;
+const cellCache = new Map(), viewDetail = { key: '', data: null, proj: null, timer: 0, busy: false };
+function scheduleViewDetail() { clearTimeout(viewDetail.timer); viewDetail.timer = setTimeout(loadViewDetail, 180); }
+async function loadViewDetail() {
+  if (!API || !W || view.s < DETAIL_MIN) return;
+  if (viewDetail.busy) { viewDetail.again = true; return; } // nach dem laufenden Laden noch einmal
+  const [la1, lo1] = st.proj.toLL(view.cx - W / 2 / view.s, view.cy - H / 2 / view.s);
+  const [la2, lo2] = st.proj.toLL(view.cx + W / 2 / view.s, view.cy + H / 2 / view.s);
+  const keys = cellsInBox(la1, lo1, la2, lo2);
+  if (keys.length > VIEW_CELLS_MAX) return;
+  const key = `${st.proj.lat0},${st.proj.lon0}|${keys.join(' ')}`;
+  if (key === viewDetail.key) return;
+  viewDetail.busy = true;
+  try {
+    const missing = keys.filter((k) => !cellCache.has(k));
+    if (missing.length) {
+      const packs = await API.cells(missing);
+      for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n'));
+      while (cellCache.size > CELL_CACHE_MAX) cellCache.delete(cellCache.keys().next().value);
+    }
+    const proj = st.proj;
+    const data = await loadCellsArea(proj.lat0, proj.lon0, keys, async (k) => cellCache.get(k) || null);
+    if (proj === st.proj) { viewDetail.key = key; viewDetail.data = data; viewDetail.proj = proj; draw(); }
+  } finally { viewDetail.busy = false; if (viewDetail.again) { viewDetail.again = false; scheduleViewDetail(); } }
+}
 let dpr = 1, W = 0, H = 0, pal = paletteFromCSS();
 function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H = wrap.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); draw(); }
 // Rand für die Knopfleiste rechts (40 px + 12 px Abstand), beidseitig, damit der Mittelpunkt mittig bleibt
@@ -222,7 +251,10 @@ function fit() {
 }
 function draw() {
   if (!W) return;
-  renderMap(ctx, W, H, dpr, view, st.data, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true, overview: st.ov, center: !!center });
+  // Grundkarte aus dem geladenen Ausschnitt, sonst aus den Daten um den Mittelpunkt (ADR-0007)
+  const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
+  renderMap(ctx, W, H, dpr, view, base, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true, overview: st.ov, center: !!center });
+  scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
@@ -325,6 +357,7 @@ function startHint() {
   } else if (!center) { L.className = 'loading'; setPlacing(true); }
 }
 async function regionsChanged() {
+  cellCache.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
   await loadOverview();
   if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
   else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub);
