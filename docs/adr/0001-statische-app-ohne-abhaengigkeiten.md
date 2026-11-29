@@ -1,6 +1,6 @@
 # ADR-0001: Statische Web-App ohne Abhängigkeiten, Kartendaten live aus OpenStreetMap
 
-- **Status:** Angenommen; Adresssuche über Nominatim ersetzt durch ADR-0003 (Photon)
+- **Status:** Angenommen; Adresssuche über Nominatim ersetzt durch ADR-0003 (Photon); Ablösung durch ADR-0005 (offline-first als Electron-App) beschlossen am 29.11.2026, Umbau steht aus
 - **Datum:** 15.11.2026 (rückwirkend festgehalten; entstanden im Claude-Chat vor der Übergabe)
 - **Entschieden von:** Claude im Chat, vom Maintainer mit der Übergabe übernommen
 - **Quelle:** Übergabe-Prompt vom 15.11.2026, `README.md`

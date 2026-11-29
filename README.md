@@ -43,7 +43,9 @@ Die Kartendaten selbst stammen aus OpenStreetMap, einem weltweiten Gemeinschafts
 - Kartendaten live über die Overpass-API (OpenStreetMap), Umkreis 1,7 km um den Mittelpunkt
 - Adresssuche und Rückwärtssuche über Photon
 
-Beide Dienste sind kostenlos, aber begrenzt. Für den Produktivbetrieb eine eigene Overpass-Instanz einplanen.
+Beide Dienste sind kostenlos, aber begrenzt.
+
+**Geplant (ADR-0005, beschlossen am 29.11.2026):** Die App wird zu einer Electron-Anwendung, die offline arbeitet. Sie lädt die Kartendaten einer Region einmal von Geofabrik, hält sie mit deren Änderungsdateien aktuell und schickt danach keine Anfrage mehr nach außen. Bis zum Umbau gilt der Stand oben.
 
 Die App fragt die Overpass-Server gestaffelt: Scheitert einer, kommt sofort der nächste; antwortet einer nicht binnen 25 s, läuft der nächste zusätzlich. Antworten mit Fehlerhinweis (Zeit- oder Speicherüberschreitung) gelten als unvollständig und werden verworfen. Jede Antwort landet komprimiert in einem Zwischenspeicher im Browser (IndexedDB, die letzten sechs Mittelpunkte); ist sie jünger als sieben Tage, lädt die App beim nächsten Mal ohne Abfrage. „Neu laden“ unter dem Mittelpunkt holt frische Daten. Einzelheiten in `docs/adr/0002-overpass-gestaffelt-mit-zwischenspeicher.md`.
 
