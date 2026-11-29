@@ -10,53 +10,62 @@
 </head>
 <body>
 <div class="app">
-  <div class="mapwrap" id="mapwrap">
-    <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
-    <div class="tools">
-      <button id="zin" aria-label="Hineinzoomen">+</button>
-      <button id="zout" aria-label="Herauszoomen">−</button>
-      <button id="fit" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
-      <button id="place" aria-pressed="false" aria-label="Mittelpunkt auf der Karte setzen" title="Mittelpunkt auf der Karte setzen"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg></button>
+  <header class="kopf">
+    <div class="menu">
+      <button class="iconbtn" id="menubtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="menupop" id="menu" role="menu" hidden>
+        <button role="menuitem" id="regbtn" type="button">Regionen</button>
+        <hr>
+        <button role="menuitem" id="openbtn" type="button" disabled title="Noch nicht verfügbar">Planung öffnen …</button>
+        <button role="menuitem" id="savebtn" type="button" disabled title="Noch nicht verfügbar">Planung speichern …</button>
+      </div>
     </div>
-    <div class="placebar" id="placebar">Auf die Karte tippen, um den Mittelpunkt zu setzen</div>
-    <div class="info" id="info" role="status"></div>
-    <div class="loading" id="loading">Lade Kartendaten …</div>
-    <div class="scale" id="scale"><i></i><span></span></div>
-    <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</div>
-  </div>
-  <aside class="panel">
-    <section class="ort" aria-label="Ort">
-      <div class="head"><h1>Absperrplanung</h1><button class="btn" id="regbtn" type="button">Regionen</button></div>
-      <div id="ortsuche">
+    <h1>Absperrplanung</h1>
+    <div class="ortzeile">
       <form class="search" id="searchform" autocomplete="off">
         <div class="inwrap">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
           <input id="q" type="search" placeholder="Adresse, Ort oder Koordinaten" aria-label="Mittelpunkt suchen: Adresse, Ort, Dezimalgrad oder UTMREF">
         </div>
         <button class="btn" type="submit">Suchen</button>
+        <ul class="sugg" id="sugg" role="listbox"></ul>
       </form>
-      <ul class="sugg" id="sugg" role="listbox"></ul>
-      </div>
-      <div class="center"><span class="pin" aria-hidden="true"></span><div class="ctext"><b id="clabel">–</b><span id="csub"></span></div><button class="btn" id="cbtn" type="button">Punkt setzen</button></div>
-      <div class="datasrc" id="datasrc"></div>
-      <div class="ortradius" id="ortradius"><label for="ortr">Radius</label><input type="number" id="ortr" min="10" max="1000" step="10" value="300"><span>m</span><button class="btn" id="reestimate" type="button">Neu abschätzen</button></div>
-      <p class="status" id="status" aria-live="polite"></p>
-    </section>
+      <div class="center" id="centerbox"><span class="pin" aria-hidden="true"></span><div class="ctext"><b id="clabel">–</b><span id="csub"></span></div></div>
+      <button class="btn" id="cbtn" type="button">Punkt setzen</button>
+    </div>
+    <div class="kopfradius" id="kopfradius"><label for="ortr">Radius</label><input type="number" id="ortr" min="10" max="1000" step="10" value="300"><span>m</span><button class="btn" id="reestimate" type="button">Neu abschätzen</button></div>
+  </header>
 
-    <section class="mitte">
+  <div class="mapwrap" id="mapwrap">
+    <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
+    <div class="tools" role="toolbar" aria-label="Karte">
+      <button id="zin" type="button" aria-label="Hineinzoomen" title="Hineinzoomen">+</button>
+      <button id="zout" type="button" aria-label="Herauszoomen" title="Herauszoomen">−</button>
+      <button id="fit" type="button" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
+      <button id="place" type="button" aria-pressed="false" aria-label="Mittelpunkt auf der Karte setzen" title="Mittelpunkt auf der Karte setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg></button>
+      <button id="coordbtn" type="button" aria-pressed="true" aria-label="Koordinaten unter dem Mauszeiger zeigen" title="Koordinaten unter dem Mauszeiger"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+    </div>
+    <div class="placebar" id="placebar">Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen</div>
+    <div class="info" id="info" role="status"></div>
+    <div class="maplow">
+      <div class="coordbox" id="coordbox"><span id="cdeg">Mauszeiger über die Karte bewegen</span><span id="cutm"></span></div>
+      <div class="scale" id="scale"><i></i><span></span></div>
+    </div>
+    <div class="loading" id="loading">Lade Kartendaten …</div>
+
+    <aside class="panel" id="panel" aria-labelledby="paneltitle">
+      <div class="panelhead"><h2 id="paneltitle">Ort</h2><button class="iconbtn" id="panelfold" type="button" aria-label="Seitenbereich einklappen" title="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+      <div class="panelbody">
       <div class="phase" id="ph-leer">
-        <p class="note">Adresse, Ort oder Koordinaten suchen oder einen Punkt auf der Karte setzen. Danach schätzt die App ab, wie viele Posten und Kräfte nötig sind, oder du planst gleich selbst.</p>
+        <p class="note" id="leernote"></p>
+        <p class="status" id="status" aria-live="polite"></p>
       </div>
 
       <div class="phase" id="ph-wahl">
-        <h2>Wie weiter?</h2>
         <button class="primary" id="go-estimate" type="button">Abschätzen</button>
         <p class="hint">Rechenweg, Radius und Personal ausprobieren, mit Vorschau der Posten in der Karte.</p>
-        <div class="manual">
-          <label for="manr">Ohne Abschätzung planen, Radius (m)</label>
-          <div class="row"><input type="number" id="manr" min="10" max="1000" step="10" value="300"><button class="btn" id="go-manual" type="button">Planen</button></div>
-          <p class="hint">Die Posten setzt du dann selbst.</p>
-        </div>
+        <button class="btn wide" id="go-manual" type="button">Ohne Abschätzung planen</button>
+        <p class="hint">Mit dem Radius oben. Die Posten setzt du selbst oder lässt sie berechnen.</p>
       </div>
 
       <div class="phase" id="ph-abschaetzen">
@@ -95,15 +104,26 @@
         <h2>Markierungen</h2>
         <ul class="marks" id="marks"><li class="empty">Noch keine Markierungen.</li></ul>
       </div>
-    </section>
+      </div>
+      <div class="panelfoot" id="panelfoot"><button class="primary" id="print" type="button">Postenliste erzeugen …</button></div>
+    </aside>
+    <button class="paneltab" id="paneltab" type="button" hidden aria-label="Seitenbereich ausklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span id="paneltabtext">Planen</span></button>
+  </div>
 
-    <section class="fuss" aria-label="Übersicht und Ausdruck">
-      <div class="sum" id="sum">Noch keine Posten</div>
-      <label class="check"><input type="checkbox" id="withmaps">Je Posten eine Handkarte (DIN A4)</label>
-      <button class="primary" id="print" type="button">Postenliste erzeugen</button>
-    </section>
-  </aside>
+  <footer class="statusbar">
+    <span id="sum"></span>
+    <span class="grow"></span>
+    <span id="datasrc"></span>
+    <span class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</span>
+  </footer>
 </div>
+<dialog id="printdlg" class="regdlg printdlg" aria-labelledby="printtitle">
+  <div class="dlghead"><h2 id="printtitle">Postenliste erzeugen</h2><button class="x" id="printclose" type="button" aria-label="Schließen">×</button></div>
+  <label class="check"><input type="checkbox" id="withmaps">Je Posten eine Handkarte (DIN A4)</label>
+  <label class="check off"><input type="checkbox" id="bw" disabled><span>Für Schwarzweiß-Druck optimieren <small>(noch nicht verfügbar)</small></span></label>
+  <p class="warnbox" id="printwarn" hidden></p>
+  <div class="dlgacts"><button class="btn" id="printcancel" type="button">Abbrechen</button><button class="primary small" id="printgo" type="button">Erzeugen</button></div>
+</dialog>
 <dialog id="optdlg" class="regdlg optdlg" aria-labelledby="opttitle">
   <div class="dlghead"><h2 id="opttitle">Optionen</h2><button class="x" id="optclose" type="button" aria-label="Schließen">×</button></div>
   <h3>Wegearten und Besetzung je Posten</h3>

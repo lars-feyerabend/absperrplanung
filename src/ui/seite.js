@@ -8,14 +8,26 @@ export const kraefte = (n) => `${fmt(n)} ${n === 1 ? 'Kraft' : 'Kräfte'}`;
 
 // leer: noch kein Ort oder keine Daten; wahl: Ort steht, Abschätzen oder gleich planen; dann die beiden Modi
 const PHASES = ['leer', 'wahl', 'abschaetzen', 'planen'];
+const TITLES = { leer: 'Ort', wahl: 'Wie weiter?', abschaetzen: 'Abschätzen', planen: 'Planen' };
 
-/** Zeigt den Bereich des Modus und passt den Ort-Block an. */
-export function showPhase(ui, { hasCenter, searching, planned }) {
+/**
+ * Zeigt den Bereich des Modus und passt Kopfleiste und Seitenbereich an. Der Seitenbereich liegt als Overlay
+ * über der Karte, erscheint erst mit einem Ort und lässt sich zu einer Lasche einklappen.
+ */
+export function showPhase(ui, o) {
   PHASES.forEach((k) => $('ph-' + k).classList.toggle('on', k === ui));
-  $('ortsuche').hidden = hasCenter && !searching;
-  $('cbtn').textContent = hasCenter ? (searching ? 'Abbrechen' : 'Ändern') : 'Punkt setzen';
-  $('ortradius').hidden = ui !== 'planen';
-  $('backplan').hidden = !(ui === 'abschaetzen' && planned);
+  $('searchform').hidden = o.hasCenter && !o.searching;
+  $('centerbox').hidden = !o.hasCenter || o.searching;
+  $('cbtn').textContent = o.hasCenter ? (o.searching ? 'Abbrechen' : 'Ändern') : 'Punkt setzen';
+  $('kopfradius').hidden = !o.hasCenter || ui === 'leer';
+  $('reestimate').hidden = ui !== 'planen';
+  $('ortr').disabled = !!o.radiusLocked;
+  $('panel').hidden = !o.hasCenter || o.folded;
+  $('paneltab').hidden = !o.hasCenter || !o.folded;
+  $('paneltitle').textContent = $('paneltabtext').textContent = TITLES[ui];
+  $('panelfoot').hidden = !o.canPrint;
+  $('backplan').hidden = !(ui === 'abschaetzen' && o.planned);
+  $('mapwrap').classList.toggle('withpanel', o.hasCenter && !o.folded);
 }
 
 /** Postenliste mit Herkunft; onSelect(i) bei Klick, Eingabe oder Leertaste. */

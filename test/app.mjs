@@ -58,7 +58,7 @@ await send('Runtime.enable');
 await until(`document.readyState === 'complete'`);
 await sleep(800);
 
-ok(await ev(`document.getElementById('loading').innerText.includes('Noch keine Region geladen')`), 'Start ohne Region zeigt den Hinweis zum Laden');
+ok(await ev(`document.getElementById('loading').innerText.includes('Willkommen')`), 'Erststart ohne Region zeigt die Willkommenskarte mit „Region laden“');
 ok(await ev(`document.getElementById('clabel').textContent === 'Kein Mittelpunkt'`), 'kein vorbelegter Mittelpunkt');
 
 const t0 = Date.now();
@@ -106,7 +106,9 @@ await until(`document.getElementById('nposts').textContent === '${posts}' && doc
 await ev(`(document.getElementById('take').click(), 1)`);
 await until(`document.getElementById('ph-planen').classList.contains('on')`);
 ok(await ev(`document.getElementById('posts').children.length === ${posts} && document.getElementById('sum').textContent.includes('alle Zugänge gesperrt')`), `Radius übernommen: ${await ev(`document.getElementById('sum').textContent`)}`);
-await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); document.getElementById('print').click(); return 1; })()`);
+await ev(`(document.getElementById('print').click(), 1)`);
+ok(await ev(`document.getElementById('printdlg').open`), 'Dialog „Postenliste erzeugen“ geöffnet');
+await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); document.getElementById('printgo').click(); return 1; })()`);
 let pop; for (let i = 0; i < 40 && !pop; i++) { await sleep(250); pop = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && !x.url.startsWith('app://') && !x.url.startsWith('devtools')); }
 ok(!!pop, 'Druckfenster geöffnet');
 if (pop) {

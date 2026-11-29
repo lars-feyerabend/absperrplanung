@@ -14,7 +14,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false };
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true };
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
@@ -29,14 +29,14 @@ const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 
 // ---------- Modus und Planung (ADR-0007) ----------
 // leer: kein Ort oder keine Daten · wahl: Ort steht · abschaetzen: Was-wäre-wenn mit Live-Vorschau · planen
-let ui = 'leer', searching = false;
+let ui = 'leer', searching = false, folded = false;
 // Die Planung selbst. basis hält die Einstellungen fest, mit denen die Posten berechnet wurden; weichen die
 // aktuellen davon ab, meldet die Hinweiszeile das. edited wird gesetzt, sobald Posten von Hand geändert sind.
 const pl = { radius: 300, posts: [], marks: [], basis: null, planned: false, edited: false };
 const settingsKey = () => JSON.stringify({ ...opts(), cats: CATS.map((c) => [c.id, c.on, c.per]), r: pl.radius });
 const stale = () => !!pl.basis && pl.posts.length > 0 && pl.basis !== settingsKey();
 const shown = () => (ui === 'planen' ? pl.posts : ui === 'abschaetzen' ? st.preview : []);
-const shownR = () => (ui === 'planen' ? pl.radius : ui === 'abschaetzen' ? S.r : 0);
+const shownR = () => (ui === 'planen' ? pl.radius : ui === 'abschaetzen' || ui === 'wahl' ? S.r : 0);
 
 function setPhase(next) {
   ui = next; st.sel = -1; hideInfo();
@@ -54,7 +54,7 @@ function status(msg, err) { const el = $('status'); el.textContent = msg || ''; 
 
 // ---------- Laden aus den Regionspaketen ----------
 const dateOf = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : 'unbekannt');
-function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : ''; }
+function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : 'Noch keine Kartendaten'; }
 function regionNames(ids) {
   return regionsUI.regions().filter((r) => ids.includes(r.id)).map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
 }
@@ -83,7 +83,7 @@ async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
   center = { lat, lon, label, sub: sub || '' };
   st.proj = projection(lat, lon); projectOverview();
   Object.assign(st, { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loading: true, seal: null });
-  $('clabel').textContent = label; $('csub').textContent = sub || ''; showSource(''); status(''); setPlacing(false);
+  $('clabel').textContent = label; $('csub').textContent = sub || ''; status(''); setPlacing(false);
   setPhase('leer'); fit();
   const L = $('loading'); L.className = 'loading on'; L.textContent = 'Lade Kartendaten …';
   try {
@@ -98,7 +98,6 @@ async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
     st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net); st.loading = false;
     if (reverse) { const a = nearestAddress(data); center.sub = a ? `bei ${a}` : toGoogle(lat, lon); $('csub').textContent = center.sub; }
     showSource(names);
-    $('manr').value = S.r;
     setPhase(pl.planned ? 'planen' : 'wahl'); fit();
     L.className = 'loading';
   } catch (e) {
@@ -213,28 +212,25 @@ function planHints() {
 
 // ---------- Seitenbereich ----------
 function renderSide() {
-  showPhase(ui, { hasCenter: !!center, searching, planned: pl.planned });
-  const note = $('ph-leer').querySelector('.note');
-  note.textContent = !center ? 'Adresse, Ort oder Koordinaten suchen oder einen Punkt auf der Karte setzen. Danach schätzt die App ab, wie viele Posten und Kräfte nötig sind, oder du planst gleich selbst.'
-    : st.loading ? 'Lade Kartendaten …' : '';
+  showPhase(ui, { hasCenter: !!center, searching, planned: pl.planned, folded, canPrint: ui === 'planen' && pl.posts.length > 0, radiusLocked: ui === 'abschaetzen' && S.mode === 'p' });
+  $('leernote').textContent = st.loading ? 'Lade Kartendaten …' : '';
+  if (document.activeElement !== $('ortr')) $('ortr').value = ui === 'planen' ? pl.radius : S.r;
   if (ui === 'abschaetzen') renderEstimate();
   if (ui === 'planen') {
-    if (document.activeElement !== $('ortr')) $('ortr').value = pl.radius;
     $('recalc').textContent = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen';
     renderHints($('hintline'), planHints());
     renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
   }
   options.counts(shown());
-  renderFoot();
+  renderStatus();
 }
-function renderFoot() {
+/** Statuszeile links: Posten, Kräfte und Lücken der Planung, im Abschätzen die Vorschau. */
+function renderStatus() {
   const el = $('sum'), posts = shown();
-  $('print').disabled = ui !== 'planen' || !pl.posts.length;
-  if (ui === 'abschaetzen') { el.innerHTML = `Vorschau: ${fmt(posts.length)} Posten, ${kraefte(total(posts))}. <span class="muted">Zum Planen „Radius übernehmen“.</span>`; return; }
-  if (ui !== 'planen') { el.innerHTML = '<span class="muted">Noch keine Planung</span>'; return; }
-  if (!posts.length) { el.innerHTML = '<span class="muted">Noch keine Posten</span>'; return; }
+  if (ui === 'abschaetzen') { el.textContent = `Vorschau: ${fmt(posts.length)} Posten, ${kraefte(total(posts))}`; return; }
+  if (ui !== 'planen' || !posts.length) { el.textContent = ui === 'planen' ? 'Noch keine Posten' : ''; return; }
   const sl = st.seal;
-  const gap = !sl ? '' : sl.unchecked ? ', <span class="warn">nicht prüfbar</span>' : sl.open ? `, <span class="warn">${fmt(sl.open)} ${sl.open === 1 ? 'Zugang' : 'Zugänge'} offen</span>` : ', alle Zugänge gesperrt';
+  const gap = !sl ? '' : sl.unchecked ? ', <span class="warn">Dichtheit nicht prüfbar</span>' : sl.open ? `, <span class="warn">${fmt(sl.open)} ${sl.open === 1 ? 'Zugang' : 'Zugänge'} offen</span>` : ', alle Zugänge gesperrt';
   el.innerHTML = `${fmt(posts.length)} Posten, ${kraefte(total(posts))}${gap}`;
 }
 function select(i, focus) {
@@ -248,7 +244,7 @@ function select(i, focus) {
     + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`;
   info.querySelector('.x').addEventListener('click', () => select(-1));
   info.classList.add('on');
-  if (focus) { view.cx = p.x; view.cy = p.y; if (view.s < 1.2) view.s = 1.5; }
+  if (focus) { if (view.s < 1.2) view.s = 1.5; view.cx = p.x + (W / 2 - visArea().cx) / view.s; view.cy = p.y; }
   draw();
 }
 function hideInfo() { $('info').classList.remove('on'); }
@@ -287,14 +283,18 @@ async function loadViewDetail() {
 }
 let dpr = 1, W = 0, H = 0, pal = paletteFromCSS();
 function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H = wrap.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); draw(); }
-// Rand für die Knopfleiste rechts (40 px + 12 px Abstand), beidseitig, damit der Mittelpunkt mittig bleibt
-const FIT_PAD_X = 56, FIT_PAD_Y = 12;
+// Sichtbarer Teil der Karte: links die Knopfleiste, rechts der Seitenbereich, solange er offen ist.
+// Zentriert wird auf diesen Teil, damit der Umkreis nicht unter dem Seitenbereich liegt.
+const FIT_PAD_Y = 12;
+function visArea() { const x0 = 60, x1 = W - (center && !folded ? 384 : 0) - 12; return { x0, x1, cx: (x0 + x1) / 2, w: Math.max(120, x1 - x0) }; }
 function fit() {
-  if (center) { const R = Math.max(shownR() || 300, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); }
+  const a = visArea();
+  if (center) { const R = Math.max(shownR() || 300, 150) * 1.1 + S.tol; view.s = Math.max(0.1, Math.min(a.w, H - 2 * FIT_PAD_Y)) / (2 * R); view.cx = (W / 2 - a.cx) / view.s; view.cy = 0; }
   else if (st.ov?.outlines.length && W) { // ohne Mittelpunkt: alle geladenen Regionen
-    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-    for (const o of st.ov.outlines) for (let i = 0; i < o.p.length; i += 2) { a = Math.min(a, o.p[i]); c = Math.max(c, o.p[i]); b = Math.min(b, o.p[i + 1]); d = Math.max(d, o.p[i + 1]); }
-    view.cx = (a + c) / 2; view.cy = (b + d) / 2; view.s = Math.max(0.002, Math.min((W - 2 * FIT_PAD_X) / (c - a), (H - 2 * FIT_PAD_Y) / (d - b)));
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const o of st.ov.outlines) for (let i = 0; i < o.p.length; i += 2) { x1 = Math.min(x1, o.p[i]); x2 = Math.max(x2, o.p[i]); y1 = Math.min(y1, o.p[i + 1]); y2 = Math.max(y2, o.p[i + 1]); }
+    view.s = Math.max(0.002, Math.min(a.w / (x2 - x1), (H - 2 * FIT_PAD_Y) / (y2 - y1)));
+    view.cx = (x1 + x2) / 2 + (W / 2 - a.cx) / view.s; view.cy = (y1 + y2) / 2;
   }
   draw();
 }
@@ -342,6 +342,7 @@ function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', 
 $('place').onclick = () => setPlacing(!placing);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  setMenu(false); $('sugg').classList.remove('on');
   if (placing) setPlacing(false);
   if (searching) { searching = false; $('sugg').classList.remove('on'); renderSide(); }
 });
@@ -387,8 +388,7 @@ function settingsChanged() {
 }
 $('go-estimate').onclick = () => { setPhase('abschaetzen'); compute(true); fit(); };
 $('go-manual').onclick = () => {
-  const v = parseInt($('manr').value, 10); if (isNaN(v)) return;
-  Object.assign(pl, { radius: clamp(v, 10, 1000), posts: [], basis: null, planned: true, edited: false });
+  Object.assign(pl, { radius: clamp(S.r, 10, 1000), posts: [], basis: null, planned: true, edited: false });
   setPhase('planen'); fit();
 };
 $('take').onclick = () => {
@@ -400,16 +400,25 @@ $('take').onclick = () => {
 $('backplan').onclick = () => { setPhase('planen'); autoFit(); };
 $('reestimate').onclick = () => { S.r = pl.radius; rIn.value = S.r; save(); setPhase('abschaetzen'); compute(true); autoFit(); };
 $('recalc').onclick = recalc;
+// Der Radius in der Kopfleiste ist der eine Radius: in der Planung der der Planung, davor der des Abschätzens,
+// den auch der Regler bewegt. Im Rechenweg „Radius für Personal“ ergibt er sich und ist gesperrt.
 $('ortr').addEventListener('input', () => {
   const v = parseInt($('ortr').value, 10); if (isNaN(v) || v < 10) return;
-  pl.radius = clamp(v, 10, 1000); checkSeal(); renderSide(); draw();
+  const r = clamp(v, 10, 1000);
+  if (ui === 'planen') { pl.radius = r; checkSeal(); renderSide(); draw(); return; }
+  S.r = r; rIn.value = r; save();
+  if (ui === 'abschaetzen') compute(false); else draw();
 });
-$('ortr').addEventListener('change', () => { $('ortr').value = pl.radius; autoFit(); });
+$('ortr').addEventListener('change', () => { $('ortr').value = ui === 'planen' ? pl.radius : S.r; autoFit(); });
 
 const rIn = $('r'); rIn.value = S.r; let raf = 0;
 rIn.addEventListener('input', () => { if (S.mode !== 'r') return; S.r = +rIn.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => compute(false)); save(); });
 rIn.addEventListener('change', autoFit);
-function autoFit() { const need = (Math.max(shownR(), 150) * 1.15 + S.tol) * 2; if (need * view.s > Math.min(W, H) * 1.05 || need * view.s < Math.min(W, H) * 0.5 || Math.hypot(view.cx, view.cy) * view.s > Math.min(W, H) / 3) fit(); }
+function autoFit() {
+  const a = visArea(), m = Math.min(a.w, H), need = (Math.max(shownR(), 150) * 1.15 + S.tol) * 2;
+  const off = Math.hypot(W / 2 - view.cx * view.s - a.cx, view.cy * view.s);
+  if (need * view.s > m * 1.05 || need * view.s < m * 0.5 || off > m / 3) fit();
+}
 function applyModeUI() { const p = S.mode === 'p'; $('m-r').setAttribute('aria-pressed', String(!p)); $('m-p').setAttribute('aria-pressed', String(p)); $('budget').classList.toggle('on', p); rIn.disabled = p; $('rlabel').textContent = p ? 'Erreichbarer Radius' : 'Sperrradius'; $('chart').style.cursor = p ? 'default' : 'pointer'; }
 function setMode(m) { S.mode = m; applyModeUI(); save(); compute(false); autoFit(); }
 $('m-r').onclick = () => setMode('r'); $('m-p').onclick = () => setMode('p');
@@ -417,10 +426,40 @@ const availEl = $('avail'); availEl.value = S.avail;
 availEl.addEventListener('input', () => { const v = parseInt(availEl.value, 10); if (isNaN(v)) return; S.avail = Math.max(0, v); save(); compute(false); autoFit(); });
 $('chart').addEventListener('click', (e) => { if (S.mode !== 'r') return; const b = e.currentTarget.getBoundingClientRect(), vx = (e.clientX - b.left) / b.width * CH.w; S.r = Math.round(clamp((vx - CH.pl) / (CH.w - CH.pl - CH.pr) * 1000, 0, 1000) / 10) * 10; rIn.value = S.r; save(); compute(false); autoFit(); });
 $('withmaps').checked = !!S.withMaps; $('withmaps').addEventListener('change', (e) => { S.withMaps = e.target.checked; save(); });
+// „Postenliste erzeugen …“ fragt die Optionen des Ausdrucks ab und warnt dort vor offenen Zugängen
 $('print').addEventListener('click', () => {
   if (ui !== 'planen' || !pl.posts.length) return;
-  openPrintWindow({ posts: pl.posts, data: st.data, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps });
+  $('withmaps').checked = !!S.withMaps;
+  const sl = st.seal, w = $('printwarn');
+  const msg = sl?.unchecked ? 'Ob die Linie dicht ist, lässt sich nicht prüfen: Sie liegt zu nah am Rand der geladenen Daten.'
+    : sl?.open ? `Achtung: ${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.` : '';
+  w.textContent = msg; w.hidden = !msg;
+  $('printdlg').showModal();
 });
+$('printgo').onclick = () => { $('printdlg').close(); openPrintWindow({ posts: pl.posts, data: st.data, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps }); };
+$('printcancel').onclick = $('printclose').onclick = () => $('printdlg').close();
+
+// ---------- Menü, Seitenbereich einklappen, Koordinaten ----------
+const menu = $('menu'), menubtn = $('menubtn');
+function setMenu(on) { menu.hidden = !on; menubtn.setAttribute('aria-expanded', String(on)); }
+menubtn.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
+document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
+/** Klappt den Seitenbereich ein oder aus; der Kartenausschnitt bleibt auf dem sichtbaren Teil zentriert. */
+function setFolded(on) { const before = visArea().cx; folded = on; renderSide(); view.cx -= (visArea().cx - before) / view.s; draw(); }
+$('panelfold').onclick = () => setFolded(true);
+$('paneltab').onclick = () => setFolded(false);
+// ohne Kartendaten gibt es nichts, worüber der Mauszeiger Koordinaten zeigen könnte
+function applyCoords() { $('coordbtn').setAttribute('aria-pressed', String(!!S.coords)); $('coordbox').hidden = !S.coords || !st.ov; }
+$('coordbtn').onclick = () => { S.coords = !S.coords; save(); applyCoords(); };
+/** Koordinaten unter dem Mauszeiger; die Stellenzahl folgt dem Maßstab (unter 1 m je Pixel fünf Ziffern je Achse). */
+function showCoords(x, y) {
+  const [lat, lon] = st.proj.toLL((x - W / 2) / view.s + view.cx, (y - H / 2) / view.s + view.cy);
+  const mpp = 1 / view.s, digits = mpp < 1 ? 5 : mpp < 10 ? 4 : mpp < 100 ? 3 : 2;
+  const f = (v) => Math.abs(v).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  $('cdeg').textContent = `${f(lat)}° ${lat >= 0 ? 'N' : 'S'}, ${f(lon)}° ${lon >= 0 ? 'O' : 'W'}`;
+  $('cutm').textContent = 'UTMREF ' + toUTMREF(lat, lon, digits);
+}
+cv.addEventListener('pointermove', (e) => { if (!S.coords || !W) return; const r = cv.getBoundingClientRect(); showCoords(e.clientX - r.left, e.clientY - r.top); });
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)');
 const onScheme = () => { pal = paletteFromCSS(); options.rebuild(); renderSide(); draw(); };
@@ -432,20 +471,24 @@ new ResizeObserver(resize).observe(wrap);
 function startHint() {
   const L = $('loading');
   if (!regionsUI.regions().length) {
-    L.className = 'loading on failed';
-    L.innerHTML = '<div><b>Noch keine Region geladen.</b> Für die Planung braucht die App die Kartendaten der Gegend, etwa den Regierungsbezirk Köln. Sie werden einmal von Geofabrik geladen und liegen danach auf diesem Rechner; beim Planen geht kein Ort nach außen.<button type="button" class="btn">Region laden</button></div>';
+    L.className = 'loading on failed welcome';
+    L.innerHTML = '<div><b>Willkommen bei der Absperrplanung.</b> Die App plant ohne Internet. Dafür braucht sie einmal die Kartendaten deiner Gegend, etwa den Regierungsbezirk Köln. Sie kommen von Geofabrik und liegen danach auf diesem Rechner; beim Planen geht kein Ort nach außen.<button type="button" class="primary small">Region laden</button></div>';
     L.querySelector('button').onclick = () => regionsUI.open();
-  } else if (!center) { L.className = 'loading'; setPlacing(true); }
+  } else if (!center) { L.className = 'loading'; setPlacing(true); $('q').focus(); }
 }
 async function regionsChanged() {
   cellCache.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
-  await loadOverview();
+  await loadOverview(); applyCoords();
+  const regs = regionsUI.regions();
+  $('q').disabled = !regs.length; $('searchform').querySelector('button').disabled = !regs.length;
+  $('q').placeholder = regs.length ? 'Adresse, Ort oder Koordinaten' : 'Zuerst eine Region laden';
+  if (!center) showSource(regs.length ? regionNames(regs.map((r) => r.id)) : '');
   if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
   else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub);
   else { $('loading').className = 'loading'; draw(); }
 }
 
-applyModeUI(); resize();
+applyModeUI(); applyCoords(); resize();
 $('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = '';
 setPhase('leer');
 if (!API) {
@@ -453,7 +496,7 @@ if (!API) {
   L.innerHTML = '<div><b>Die Absperrplanung läuft als App.</b> Ohne die App hat diese Seite keine Kartendaten. Wie man sie startet, steht im README.</div>';
 } else {
   regionsUI = initRegions({ api: API, onChange: regionsChanged });
-  $('regbtn').onclick = () => regionsUI.open();
+  $('regbtn').onclick = () => { setMenu(false); regionsUI.open(); };
   regionsUI.refresh().then(regionsChanged);
   API.onChanged(() => regionsUI.refresh().then(regionsChanged));
 }
