@@ -1,4 +1,5 @@
 // Kartendarstellung auf Canvas (Bildschirm und Druck).
+import { drawMarks } from './marks.js';
 export const LIGHT = {
   bg: '#F2F1EC', bld: '#D9D5CC', bldEdge: '#C8C3B8', forest: '#DCE8D2', green: '#E4EDD8', res: '#ECE9E3', ind: '#E6E1EA',
   water: '#BFD6EA', road: '#FFFFFF', casing: '#BDB7AC', minor: '#A9A397', rail: '#8A8A8A', label: '#2E333D', thw: '#003399', ink: '#14213D',
@@ -72,6 +73,7 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
  * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center, sealGeo, entrances}
  *   sealGeo: { inside, leak } als Strecken [x1, y1, x2, y2, …] für das Overlay „Gesperrter Bereich“ (ADR-0007)
  *   entrances: offene Zugänge [{ x, y }], rot markiert
+ *   marks: projizierte Markierungen (marks.js, project), msel: gewählte, draft: Markierung im Entstehen, gray: Schwarzweiß
  *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
  *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
@@ -141,6 +143,7 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   // Overlay „Gesperrter Bereich“: von innen erreichbare Wege in der Farbe des THW, Wege nach außen rot
   const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
   if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.thw, 0.45), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
+  if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft });
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
 

@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildArea } from '../src/osm.js';
 import { buildNetwork, plan, seal, postAt, toPlanPosts, fromPlanPosts, numberPosts } from '../src/plan.js';
 import { emptyPlan, createHistory, serialize, parse } from '../src/planung.js';
+import { newMark, project, hitMark, hitHandle, insertVertex } from '../src/marks.js';
 
 const LAT = 50.7573888, LON = 6.1592696;
 const data = buildArea(LAT, LON, JSON.parse(gunzipSync(readFileSync(new URL('./daten/thw-ov-aachen.json.gz', import.meta.url))).toString('utf8')), {});
@@ -82,6 +83,21 @@ for (const [R2, R] of [[500, 300], [700, 400], [400, 250], [200, 300]]) {
   const back = fromPlanPosts(pp, net, P, { minPer: 2, R });
   ok(back[i].lost, 'Posten mit fehlendem Knoten ist als verloren markiert');
   ok(seal(net, back, R, OPTS.tol).open >= 1, 'Verlorener Posten ergibt eine offene Lücke');
+}
+
+// Markierungen: Treffer, Anfasser, Eckpunkt einfügen
+{
+  const ll = (x, y) => P.toLL(x, y);
+  const fl = newMark('flaeche', [ll(0, 0), ll(100, 0), ll(100, 100), ll(0, 100)], { id: 'm1' });
+  const kr = newMark('kreis', [ll(300, 0)], { id: 'm2', r: 50 });
+  const li = newMark('linie', [ll(-200, 0), ll(-100, 0)], { id: 'm3' });
+  const PM = [fl, kr, li].map((m) => project(m, P));
+  ok(hitMark(PM, 50, 50, 3) === 0, 'Treffer in einer gefüllten Fläche');
+  ok(hitMark(PM, 350, 0, 3) === 1 && hitMark(PM, 300, 0, 3) === 1, 'Treffer am Rand und im Innern eines gefüllten Kreises');
+  ok(hitMark(PM, -150, 2, 3) === 2 && hitMark(PM, -150, 10, 3) === -1, 'Treffer an einer Linie nur nahe daran');
+  ok(hitHandle(PM[1], 350, 0, 3) === 1, 'Randanfasser des Kreises');
+  ok(insertVertex(li, PM[2], -150, 1, 3, P) && li.pts.length === 3, 'Eckpunkt auf einer Linie eingefügt');
+  ok(newMark('text', [ll(0, 0)], { text: 'Zufahrt' }).name === 'Zufahrt', 'Text heißt wie sein Inhalt');
 }
 
 // Dateiformat

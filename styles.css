@@ -268,3 +268,27 @@ input[type=checkbox]{accent-color:var(--thw);width:18px;height:18px;vertical-ali
 .infoacts{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.85rem}
 .info{z-index:3}
 canvas.moving{cursor:grabbing}
+.toolgroup{display:grid;grid-template-columns:repeat(2,40px);gap:6px}
+.toolgroup #t-seal{grid-column:1 / -1;width:86px}
+.marks li{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:6px}
+.marks li:hover{background:var(--field)}
+.marks li.sel{background:var(--thw-soft)}
+.marks li.empty{color:var(--muted);font-size:.9rem}
+.mswatch{width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.15)}
+.mname{font-weight:500;line-height:1.25;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mname small{display:block;color:var(--muted);font-weight:400}
+.markedit{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.markedit h3{font:600 1.05rem/1.2 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 8px}
+.mfield{margin-top:10px}
+.mfield label,.mlabel{display:block;font-size:.88rem;color:var(--muted);margin-bottom:4px}
+.mfield input[type=text],.mfield textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit;resize:vertical}
+.mfield.inline{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mfield.inline label{margin:0}
+.mfield.inline input{width:90px}
+.mfield.acts{display:flex;align-items:center;gap:10px;font-size:.84rem}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.swatches button{width:26px;height:26px;border-radius:6px;border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.swatches button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--panel)}
+.seg button{flex:1;border:0;background:none;color:var(--muted);font:500 .85rem "Barlow",sans-serif;padding:5px 4px;border-radius:6px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--thw);color:var(--on-thw)}

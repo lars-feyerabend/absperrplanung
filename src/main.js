@@ -1,5 +1,7 @@
 import { CATS, buildNetwork, plan, total, seal, postAt, numberPosts, toPlanPosts, fromPlanPosts } from './plan.js';
 import { createHistory, newId } from './planung.js';
+import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVertex, MIN_PTS } from './marks.js';
+import { renderMarkList, renderMarkEditor } from './ui/markierungen.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
@@ -25,7 +27,7 @@ save(); // überschreibt einen älteren Eintrag, der noch einen Mittelpunkt enth
 const API = window.absperr || null; // Schnittstelle der Electron-App (electron/preload.cjs)
 let regionsUI = null;
 let center = null; // { lat, lon, label, sub }, nur solange die App läuft
-const st = { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0, loading: false, proj: projection(51.1657, 10.4515), ovRaw: [], ov: null, seal: null };
+const st = { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0, loading: false, proj: projection(51.1657, 10.4515), ovRaw: [], ov: null, seal: null, msel: -1 };
 const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 
 // ---------- Modus und Planung (ADR-0007) ----------
@@ -245,6 +247,8 @@ function renderSide() {
     $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo;
     renderHints($('hintline'), planHints());
     renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
+    renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true));
+    renderMarkEditor($('markedit'), pl.marks[st.msel], { onChange: markChange, onDelete: () => deleteMark(st.msel) });
   }
   $('plantools').hidden = ui !== 'planen';
   options.counts(shown());
@@ -260,6 +264,7 @@ function renderStatus() {
   el.innerHTML = `${fmt(posts.length)} Posten, ${kraefte(total(posts))}${gap}`;
 }
 function select(i, focus) {
+  if (i >= 0 && st.msel >= 0) { st.msel = -1; renderSide(); }
   st.sel = i;
   const lis = $('posts').children; for (let k = 0; k < lis.length; k++) lis[k].classList.toggle('sel', k === i);
   if (i < 0) { hideInfo(); draw(); return; }
@@ -332,13 +337,15 @@ function draw() {
   // Grundkarte aus dem geladenen Ausschnitt, sonst aus den Daten um den Mittelpunkt (ADR-0007)
   const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
   renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center,
-    sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null });
+    sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null,
+    marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft });
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
 let rafD = 0; const reqDraw = () => { cancelAnimationFrame(rafD); rafD = requestAnimationFrame(draw); };
-const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null;
+const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null, draft = null;
+const projMarks = () => pl.marks.map((m) => project(m, st.proj));
 const localXY = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const toWorld = (x, y) => [(x - W / 2) / view.s + view.cx, (y - H / 2) / view.s + view.cy];
 /** Index des angezeigten Postens unter der Bildschirmstelle x, y (bis 22 px) oder −1. */
@@ -350,15 +357,33 @@ function hitPost(x, y) {
 cv.addEventListener('pointerdown', (e) => {
   cv.setPointerCapture(e.pointerId); pointers[e.pointerId] = { x: e.clientX, y: e.clientY }; moved = 0; drag = null;
   if (Object.keys(pointers).length === 2) { pinchD = pdist(); return; }
-  // In der Planung zieht das Auswahlwerkzeug einen Posten, statt die Karte zu verschieben
-  if (ui === 'planen' && tool === 'select' && !placing) { const i = hitPost(...localXY(e)); if (i >= 0) { const p = pl.posts[i]; drag = { p, snap: snapshot(), ox: p.x, oy: p.y }; return; } }
+  // In der Planung zieht das Auswahlwerkzeug einen Posten, einen Anfasser oder eine Markierung statt der Karte
+  if (ui === 'planen' && tool === 'select' && !placing) {
+    const [x, y] = localXY(e), [wx, wy] = toWorld(x, y), tol = 8 / view.s, i = hitPost(x, y);
+    if (i >= 0) { const p = pl.posts[i]; drag = { kind: 'post', p, snap: snapshot(), ox: p.x, oy: p.y }; return; }
+    const PM = projMarks();
+    const hi = st.msel >= 0 ? hitHandle(PM[st.msel], wx, wy, tol * 1.3) : -1;
+    if (hi >= 0) { drag = { kind: 'handle', m: pl.marks[st.msel], hi, snap: snapshot(), orig: JSON.stringify(pl.marks[st.msel]) }; return; }
+    const mi = hitMark(PM, wx, wy, tol);
+    if (mi >= 0) { drag = { kind: 'mark', m: pl.marks[mi], mi, P0: PM[mi].P, w0: [wx, wy], snap: snapshot(), orig: JSON.stringify(pl.marks[mi]) }; return; }
+  }
   if (!placing) cv.classList.add('drag');
 });
 cv.addEventListener('pointermove', (e) => {
   if (!pointers[e.pointerId]) return;
   const prev = pointers[e.pointerId], n = Object.keys(pointers).length, dx = e.clientX - prev.x, dy = e.clientY - prev.y;
   pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-  if (drag && n === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved >= 6) { [drag.p.x, drag.p.y] = toWorld(...localXY(e)); cv.classList.add('moving'); reqDraw(); } return; }
+  if (drag && n === 1) {
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved >= 6) {
+      const [wx, wy] = toWorld(...localXY(e));
+      if (drag.kind === 'post') { drag.p.x = wx; drag.p.y = wy; }
+      else if (drag.kind === 'handle') moveHandle(drag.m, project(drag.m, st.proj), drag.hi, wx, wy, st.proj);
+      else { translate(drag.m, drag.P0, wx - drag.w0[0], wy - drag.w0[1], st.proj); if (st.msel !== drag.mi) { st.msel = drag.mi; st.sel = -1; hideInfo(); } }
+      cv.classList.add('moving'); reqDraw();
+    }
+    return;
+  }
   if (n === 1) { moved += Math.abs(dx) + Math.abs(dy); view.cx -= dx / view.s; view.cy -= dy / view.s; }
   if (n === 2) { const d = pdist(); if (pinchD) { const c = pmid(); zoomAt(c.x, c.y, d / pinchD); } pinchD = d; moved += 10; }
   reqDraw();
@@ -366,12 +391,16 @@ cv.addEventListener('pointermove', (e) => {
 cv.addEventListener('pointerup', (e) => {
   const single = Object.keys(pointers).length === 1; delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag', 'moving');
   if (drag) {
-    const d = drag; drag = null; d.p.x = d.ox; d.p.y = d.oy;
-    if (single && moved >= 6) { movePost(d.p, ...toWorld(...localXY(e)), d.snap); return; }
+    const d = drag; drag = null;
+    if (d.kind === 'post') { d.p.x = d.ox; d.p.y = d.oy; if (single && moved >= 6) { movePost(d.p, ...toWorld(...localXY(e)), d.snap); return; } }
+    else if (moved >= 6) { record(d.snap); markEdited(); renderSide(); draw(); return; }
   }
   if (single && moved < 6) tap(e);
 });
-cv.addEventListener('pointercancel', (e) => { delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag', 'moving'); if (drag) { drag.p.x = drag.ox; drag.p.y = drag.oy; drag = null; draw(); } });
+cv.addEventListener('pointercancel', (e) => {
+  delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag', 'moving');
+  if (drag) { if (drag.kind === 'post') { drag.p.x = drag.ox; drag.p.y = drag.oy; } else Object.assign(drag.m, JSON.parse(drag.orig)); drag = null; draw(); }
+});
 function pdist() { const v = Object.values(pointers); return Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y); }
 function pmid() { const v = Object.values(pointers), r = cv.getBoundingClientRect(); return { x: (v[0].x + v[1].x) / 2 - r.left, y: (v[0].y + v[1].y) / 2 - r.top }; }
 function zoomAt(px, py, f) { const ns = Math.min(8, Math.max(0.002, view.s * f)); const wx = (px - W / 2) / view.s + view.cx, wy = (py - H / 2) / view.s + view.cy; view.s = ns; view.cx = wx - (px - W / 2) / view.s; view.cy = wy - (py - H / 2) / view.s; }
@@ -387,14 +416,26 @@ async function tap(e) {
     return;
   }
   if (ui === 'planen' && tool === 'post') { if (st.net) addPostAt(...toWorld(x, y)); return; }
-  select(hitPost(x, y), false);
+  if (ui === 'planen' && DRAW.has(tool)) { drawTap(...toWorld(x, y)); return; }
+  const i = hitPost(x, y);
+  if (ui === 'planen' && i < 0) { const [wx, wy] = toWorld(x, y); const mi = hitMark(projMarks(), wx, wy, 8 / view.s); select(-1); selectMark(mi); return; }
+  select(i, false);
 }
 function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', String(on)); updateHintbar(); }
 /** Hinweis unten in der Karte und Mauszeiger je nach laufender Aktion. */
+const TOOL_HINT = {
+  post: 'Auf die Karte klicken, um einen Posten zu setzen. Esc beendet.',
+  linie: 'Punkte der Linie klicken, Doppelklick oder Eingabe beendet, Rücktaste nimmt den letzten zurück.',
+  pfeil: 'Punkte des Pfeils klicken, Doppelklick oder Eingabe beendet; die Spitze sitzt am letzten Punkt.',
+  flaeche: 'Eckpunkte der Fläche klicken, Doppelklick oder Eingabe schließt sie.',
+  rechteck: 'Erste Ecke klicken, dann die gegenüberliegende.',
+  kreis: 'Mittelpunkt klicken, dann einen Punkt auf dem Rand.',
+  text: 'Auf die Karte klicken, wo der Text stehen soll.',
+};
 function updateHintbar() {
-  const postTool = ui === 'planen' && tool === 'post';
-  $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : 'Auf die Karte klicken, um einen Posten zu setzen. Esc beendet.';
-  $('placebar').classList.toggle('on', placing || postTool); cv.classList.toggle('place', placing || postTool);
+  const t = ui === 'planen' && TOOL_HINT[tool];
+  $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : t || '';
+  $('placebar').classList.toggle('on', !!(placing || t)); cv.classList.toggle('place', !!(placing || t));
 }
 $('place').onclick = () => setPlacing(!placing);
 document.addEventListener('keydown', (e) => {
@@ -402,12 +443,16 @@ document.addEventListener('keydown', (e) => {
   const ae = document.activeElement, typing = (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.offsetParent !== null) || document.querySelector('dialog[open]');
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (mod && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey ? redo : undo)(); return; }
+  if (draft && !typing && e.key === 'Enter') { e.preventDefault(); finishDraft(); return; }
+  if (draft && !typing && e.key === 'Backspace') { e.preventDefault(); draft.P.pop(); if (!draft.P.length) draft = null; draw(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui === 'planen' && st.sel >= 0) { e.preventDefault(); deletePost(st.sel); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui === 'planen' && st.msel >= 0) { e.preventDefault(); deleteMark(st.msel); return; }
   if (e.key !== 'Escape') return;
+  if (draft) { draft = null; draw(); return; }
   setMenu(false); $('sugg').classList.remove('on');
   if (placing) setPlacing(false);
   if (searching) { searching = false; $('sugg').classList.remove('on'); renderSide(); }
-  if (tool !== 'select') setTool('select'); else if (st.sel >= 0) select(-1);
+  if (tool !== 'select') setTool('select'); else if (st.sel >= 0) select(-1); else if (st.msel >= 0) selectMark(-1);
 });
 
 // ---------- Posten von Hand (ADR-0007) ----------
@@ -415,10 +460,11 @@ document.addEventListener('keydown', (e) => {
 // werden sie freie Posten ohne Sperrwirkung. Jede Änderung prüft die Lücken neu. Rückgängig und Wiederholen halten
 // Momentaufnahmen in der Speicherform (toPlanPosts), dieselbe, die später in die Datei geht.
 let tool = 'select';
+const DRAW = new Set(['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']);
 const hist = createHistory();
-function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
+function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, marks: pl.marks, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
 function restore(sn) {
-  Object.assign(pl, { radius: sn.radius, basis: sn.basis, edited: sn.edited });
+  Object.assign(pl, { radius: sn.radius, basis: sn.basis, edited: sn.edited, marks: sn.marks || [] }); st.msel = -1; draft = null;
   pl.posts = numberPosts(decorate(fromPlanPosts(sn.posts, st.net, st.data.proj, { minPer: S.minPer, R: sn.radius })));
   st.sel = -1; hideInfo(); checkSeal(); renderSide(); draw();
 }
@@ -437,10 +483,12 @@ function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.i
 function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl.posts.splice(i, 1); changed(null); }
 function setTool(t) {
   tool = t;
-  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post']]) $(id).setAttribute('aria-pressed', String(tool === v));
+  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post'], ...[...DRAW].map((k) => ['t-' + k, k])]) $(id).setAttribute('aria-pressed', String(tool === v));
+  if (draft && draft.kind !== tool) { draft = null; draw(); }
   updateHintbar();
 }
 $('t-select').onclick = () => setTool('select');
+for (const k of ['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']) $('t-' + k).onclick = () => setTool(tool === k ? 'select' : k);
 $('t-post').onclick = $('ptpost').onclick = () => setTool(tool === 'post' ? 'select' : 'post');
 $('undo').onclick = undo; $('redo').onclick = redo;
 function applySealView() { $('t-seal').setAttribute('aria-pressed', String(!!S.sealView)); }
@@ -566,7 +614,62 @@ function showCoords(x, y) {
   $('cdeg').textContent = `${f(lat)}° ${lat >= 0 ? 'N' : 'S'}, ${f(lon)}° ${lon >= 0 ? 'O' : 'W'}`;
   $('cutm').textContent = 'UTMREF ' + toUTMREF(lat, lon, digits);
 }
-cv.addEventListener('pointermove', (e) => { if (!S.coords || !W) return; const r = cv.getBoundingClientRect(); showCoords(e.clientX - r.left, e.clientY - r.top); });
+cv.addEventListener('pointermove', (e) => {
+  const [x, y] = localXY(e);
+  if (S.coords && W) showCoords(x, y);
+  if (draft) { draft.cursor = toWorld(x, y); reqDraw(); }
+});
+cv.addEventListener('dblclick', (e) => {
+  if (ui !== 'planen') return;
+  if (draft && ['linie', 'pfeil', 'flaeche'].includes(draft.kind)) { finishDraft(); return; }
+  if (tool === 'select' && st.msel >= 0) {
+    const [wx, wy] = toWorld(...localXY(e)), m = pl.marks[st.msel], sn = snapshot();
+    if (insertVertex(m, project(m, st.proj), wx, wy, 8 / view.s, st.proj)) { record(sn); markEdited(); renderSide(); draw(); }
+  }
+});
+
+// ---------- Markierungen (ADR-0007) ----------
+function drawTap(wx, wy) {
+  if (tool === 'text') { createMark('text', [[wx, wy]]); return; }
+  if (!draft) draft = { kind: tool, P: [] };
+  draft.P.push([wx, wy]);
+  if ((tool === 'rechteck' || tool === 'kreis') && draft.P.length === 2) finishDraft(); else draw();
+}
+function finishDraft() {
+  if (!draft) return;
+  const d = draft; draft = null;
+  // Ein Doppelklick setzt zwei Punkte an dieselbe Stelle; der doppelte fällt weg
+  const P = d.P.filter((p, i) => i === 0 || Math.hypot(p[0] - d.P[i - 1][0], p[1] - d.P[i - 1][1]) * view.s > 4);
+  if (P.length < MIN_PTS[d.kind]) { draw(); return; }
+  if (d.kind === 'kreis') createMark('kreis', [P[0]], Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]));
+  else createMark(d.kind, d.kind === 'rechteck' ? P.slice(0, 2) : P);
+}
+function createMark(kind, P, r = 0) {
+  record();
+  const n = pl.marks.filter((m) => m.kind === kind).length + 1;
+  pl.marks.push(newMark(kind, P.map(([x, y]) => st.proj.toLL(x, y)), { id: newId('m'), n, r: Math.round(r) }));
+  markEdited(); setTool('select'); selectMark(pl.marks.length - 1);
+  if (kind === 'text') setTimeout(() => { const t = $('mtext'); if (t) { t.focus(); t.select(); } }, 0);
+}
+function markEdited() { /* Platz für „ungespeicherte Änderungen“ (Schritt 7) */ }
+function selectMark(i, focus) {
+  st.msel = i;
+  if (i >= 0) { st.sel = -1; hideInfo(); }
+  if (focus && i >= 0) { const pm = project(pl.marks[i], st.proj), p = pm.P[0]; view.cx = p[0] + (W / 2 - visArea().cx) / view.s; view.cy = p[1]; }
+  renderSide(); draw();
+}
+function deleteMark(i) { if (i < 0 || i >= pl.marks.length) return; record(); pl.marks.splice(i, 1); st.msel = -1; markEdited(); renderSide(); draw(); }
+let editRec = false; // ein Schritt zum Rückgängigmachen je Bearbeitung eines Textfelds
+$('markedit').addEventListener('focusin', () => { editRec = false; });
+function markChange(field, value, discrete) {
+  const m = pl.marks[st.msel]; if (!m) return;
+  if (discrete || !editRec) { record(); editRec = !discrete; }
+  m[field] = value;
+  if (field === 'text') m.name = value.split('\n')[0] || 'Text';
+  markEdited();
+  if (discrete) renderSide(); else renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true));
+  draw();
+}
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)');
 const onScheme = () => { pal = paletteFromCSS(); options.rebuild(); renderSide(); draw(); };
