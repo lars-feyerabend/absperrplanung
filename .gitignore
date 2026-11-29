@@ -24,3 +24,8 @@ memory/private/
 .claude/rules/
 .claude/settings.json
 .claude/skills/
+
+# Bau der Releases (tools/build-osmium.sh, electron-builder)
+vendor/
+.build/
+dist/

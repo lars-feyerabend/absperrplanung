@@ -1,6 +1,6 @@
 {
   "name": "absperrplanung",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Absperrplanung: Absperrposten und Personalbedarf um einen Mittelpunkt aus OpenStreetMap-Daten ermitteln",
   "type": "module",
@@ -9,12 +9,96 @@
     "app": "electron .",
     "test": "node test/dichtheit.mjs && node test/planung.mjs && node test/koordinaten.mjs && node test/region.mjs",
     "test:app": "node test/app.mjs",
-    "region": "node tools/region-build.mjs"
+    "region": "node tools/region-build.mjs",
+    "dist": "electron-builder --publish never"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
-    "electron": "45.3.2"
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0"
+  },
+  "author": "Lars Feyerabend",
+  "license": "EUPL-1.2",
+  "homepage": "https://github.com/lars-feyerabend/absperrplanung",
+  "build": {
+    "appId": "io.github.lars-feyerabend.absperrplanung",
+    "productName": "Absperrplanung",
+    "copyright": "Lars Feyerabend, EUPL-1.2",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "electron/**",
+      "src/**",
+      "tools/region-build.mjs",
+      "index.html",
+      "styles.css",
+      "fonts/**",
+      "assets/**",
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.md"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/osmium/${platform}-${arch}",
+        "to": "bin/${platform}-${arch}"
+      },
+      {
+        "from": "vendor/licenses",
+        "to": "licenses"
+      }
+    ],
+    "icon": "assets/icon/icon-1024.png",
+    "artifactName": "Absperrplanung-${version}-${os}-${arch}.${ext}",
+    "publish": null,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "type": "distribution"
+    },
+    "dmg": {
+      "title": "Absperrplanung ${version}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Absperrplanung"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "synopsis": "Absperrposten und Personalbedarf um einen Einsatzort planen"
+    }
   }
 }

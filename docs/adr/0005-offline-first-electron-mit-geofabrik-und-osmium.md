@@ -1,6 +1,6 @@
 # ADR-0005: Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium
 
-- **Status:** Angenommen; Paketformat gemessen und festgelegt (Nachtrag 29.11.2026), umgesetzt auf dem Branch `offline-electron`; Build, Signatur und Release stehen aus
+- **Status:** Angenommen; Paketformat gemessen und festgelegt (Nachtrag 29.11.2026), umgesetzt auf dem Branch `offline-electron`; Build und Release festgelegt (Nachtrag Build und Release, 29.11.2026), Signatur weiter offen
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer (offline-first, Electron, kein lokales Hosting, Kartendaten direkt von Geofabrik mit beigelegtem osmium); Varianten, Messungen und Abwägung von Claude
 - **Quelle:** Sitzung vom 29.11.2026; Messungen im Browser der Vorschau und mit osmium-tool 1.19.1 am Auszug Regierungsbezirk Köln (Geofabrik, Stand 28.11.2026, 21:20 UTC)
@@ -77,3 +77,14 @@ Die Probe (Schritt 0 des Umbauplans) hat das Format festgelegt; Code in `tools/r
 - **Rohauszug bleibt** (Maintainer, 29.11.2026): Die App behält den Auszug von Geofabrik (Köln 226 MB), damit eine Aktualisierung nur die täglichen Änderungsdateien laden muss (Köln etwa 0,15 MB je Tag). Platzbedarf je Regierungsbezirk damit etwa 350 MB. `osmium apply-changes` brauchte für eine Tagesänderung 3 s; danach baut die App das Paket vollständig neu. Die Nummer der letzten Änderung führt die App in `meta.json`, weil sie nach dem Einspielen nicht mehr im Auszug steht.
 - **Verworfen:** Lange Wege über Zellgrenzen zu entdoppeln brächte noch etwa 10 %, macht Bauskript und Lader aber deutlich komplizierter. Nur einen gefilterten Auszug zu behalten spart 38 MB, kann aber bei neuen Wegen Lücken erzeugen.
 - **osmium unter Windows** ist nach Recherche machbar: conda-forge bietet osmium-tool 1.19.1 für Windows x64, und das CI des osmium-Projekts baut unter Windows x64 und arm64 mit vcpkg. Getestet ist das nicht.
+
+## Nachtrag 29.11.2026: Build und Release
+
+Entschieden vom Maintainer (Plattformen, Sichtbarkeit, Installationsform, Ablauf); Umsetzung und Werkzeugwahl von Claude.
+
+- **Plattformen:** Windows x64, macOS Apple Silicon und Linux x64. Ein Intel-Mac ist nicht dabei, weil GitHub dafür kaum noch Runner anbietet.
+- **osmium wird selbst gebaut** (`tools/build-osmium.sh`): osmium-tool v1.19.1 mit libosmium v2.23.1 und protozero v1.8.2, die übrigen Bibliotheken über vcpkg mit statischen Triplets. So ist osmium eine einzelne Datei, die nur an Systembibliotheken hängt (unter Linux mit statischer libstdc++, gebaut auf Ubuntu 22.04 für ältere glibc). Die Fassung aus Homebrew taugt nicht, weil sie an Boost und lz4 aus Homebrew hängt; conda-forge wäre eine zweite Quelle mit eigenen Bibliotheken je Plattform gewesen.
+- **Paketieren mit electron-builder:** Windows als NSIS-Installer ohne Adminrechte (`oneClick`, `perMachine: false`), macOS als DMG mit Ad-hoc-Signatur (`identity: "-"`, verhindert auf Apple Silicon die Meldung „beschädigt“), Linux als AppImage. osmium liegt im Paket unter `resources/bin/<plattform>-<arch>/`, die Lizenztexte unter `resources/licenses/`. Keine Dateien für automatische Updates.
+- **Release über GitHub Actions** (`.github/workflows/release.yml`): Ein Tag `v*` baut alle drei Plattformen und veröffentlicht das Release direkt mit Prüfsummen (Maintainer: kein Entwurf). Der Tag muss zur Version in `package.json` passen. „Run workflow“ ist ein Probelauf ohne Release. vcpkg ist auf einen Tag festgelegt, gebautes osmium bleibt im Cache, bis sich Skript oder vcpkg-Tag ändern.
+- **Sichtbarkeit:** Das Repository wird zum ersten Release öffentlich; die Umstellung macht der Maintainer bei GitHub.
+- **Geprüft am 29.11.2026:** osmium für macOS arm64 lokal gebaut (nur `libc++` und `libSystem`), DMG gebaut, die gepackte App ohne Homebrew im Suchpfad gestartet und Liechtenstein geladen und aufbereitet. Damit sind das mitgelieferte osmium und der Hintergrundprozess aus dem asar belegt. Windows und Linux sind nur im CI gebaut, nicht von Hand gestartet.
