@@ -206,7 +206,7 @@ if (pop) {
   // Das Kartenbild der Handkarte entsteht nach dem Satz im Seitenverhältnis seines Felds und füllt es ohne Leerstreifen
   // gemessen in der Bildschirmansicht: Die Druckansicht im schmalen Fenster hätte eine andere Breite als das Papier
   await ps('Emulation.setEmulatedMedia', { media: '' }); await sleep(300);
-  for (let i = 0; i < 50 && !(await pev(`[...document.querySelectorAll('.cmap img')].every((im) => im.complete && im.naturalWidth > 0)`)); i++) await sleep(200);
+  for (let i = 0; i < 50 && !(await pev(`(() => { const ims = [...document.querySelectorAll('.cmap img')]; return ims.length > 0 && ims.length === document.querySelectorAll('.cmap').length && ims.every((im) => im.complete && im.naturalWidth > 0); })()`)); i++) await sleep(200);
   const fill = await pev(`[...document.querySelectorAll('.cmap')].map((b) => { const im = b.querySelector('img'); return Math.abs(im.naturalWidth / im.naturalHeight - b.clientWidth / b.clientHeight); })`);
   ok(fill.length === nPosts && fill.every((x) => x < 0.03), `Karten der Handkarten füllen ihr Feld (größte Abweichung im Seitenverhältnis ${Math.max(...fill).toFixed(3)})`);
   // PDF direkt aus dem Druckfenster (ABSPERR_TEST_PDFFILE ersetzt den Dialog): erste Seite quer, Handkarten hochkant
