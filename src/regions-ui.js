@@ -61,6 +61,7 @@ export function initRegions({ api, onChange }) {
     regions = await api.regions();
     $('regbtn').querySelector('span').textContent = regions.length ? `Regionen (${regions.length}) …` : 'Region laden …';
     $('regupdall').hidden = !regions.length;
+    $('regcount').textContent = regions.length; // Anzahl der installierten Kartenpakete
     render();
   }
 

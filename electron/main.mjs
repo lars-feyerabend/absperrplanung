@@ -19,6 +19,7 @@ const ICON = join(ROOT, 'assets', 'icon', 'icon-512.png'); // Fenstersymbol unte
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 let logFile = null;
+const printWin = new WeakMap(); // öffnendes Fenster → zuletzt geöffnetes Druckfenster
 const blocked = (what) => { console.warn('Netzsperre:', what); if (logFile) appendFile(logFile, `${new Date().toISOString()} ${what}\n`).catch(() => {}); };
 
 const securePrefs = { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false, navigateOnDragDrop: false };
@@ -31,6 +32,8 @@ app.on('web-contents-created', (_, wc) => {
     else blocked('Fenster ' + url);
     return { action: 'deny' };
   });
+  // Das Druckfenster merkt sich sein öffnendes Fenster, damit „PDF speichern“ genau dieses Fenster setzt
+  wc.on('did-create-window', (win) => printWin.set(wc, win));
   wc.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) { e.preventDefault(); blocked('Navigation ' + url); } });
   wc.on('will-attach-webview', (e) => e.preventDefault());
 });
@@ -66,6 +69,21 @@ function createWindow() {
 const planPath = new WeakMap(), dirty = new WeakMap();
 const FILTERS = [{ name: 'Planung der Absperrplanung', extensions: ['absperrplanung'] }], MAX_PLAN = 20 * 1024 * 1024;
 const TEST_FILE = DEV ? process.env.ABSPERR_TEST_PLANFILE || null : null;
+const TEST_PDF = DEV ? process.env.ABSPERR_TEST_PDFFILE || null : null;
+// PDF aus dem Druckfenster: Seitengröße und Ränder aus dem CSS (@page, die Übersicht quer). Der vorgeschlagene Dateiname
+// nennt keinen Ort; gespeichert wird nur dort, wo der Nutzer es wählt (ADR-0006).
+async function savePdf(e) {
+  const win = printWin.get(e.sender);
+  if (!win || win.isDestroyed()) throw new Error('Das Druckfenster ist nicht mehr offen.');
+  const data = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+  let file = TEST_PDF;
+  if (!file) {
+    const r = await dialog.showSaveDialog(win, { title: 'Postenliste als PDF speichern', defaultPath: 'Postenliste.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
+    if (r.canceled || !r.filePath) return null; file = r.filePath;
+  }
+  await writeFile(file, data);
+  return { name: basename(file) };
+}
 async function savePlan(e, text, as) {
   if (typeof text !== 'string' || text.length > MAX_PLAN) throw new Error('Die Planung ist zu groß.');
   let file = TEST_FILE || (!as && planPath.get(e.sender));
@@ -148,6 +166,7 @@ app.whenReady().then(() => {
   ipcMain.handle('plan:save', (e, text, as) => savePlan(e, text, !!as));
   ipcMain.handle('plan:open', (e) => openPlan(e));
   ipcMain.handle('plan:new', (e) => { planPath.delete(e.sender); dirty.set(e.sender, false); });
+  ipcMain.handle('print:pdf', (e) => savePdf(e));
   ipcMain.handle('clip:write', (_, t) => { clipboard.writeText(String(t ?? '').slice(0, 500)); });
   ipcMain.on('plan:dirty', (e, v) => dirty.set(e.sender, !!v));
   buildMenu();

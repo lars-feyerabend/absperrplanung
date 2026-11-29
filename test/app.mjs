@@ -24,8 +24,8 @@ const PORT = 9335;
 if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`Port ${PORT} ist belegt; eine ältere Test-Instanz läuft noch. Bitte beenden.`); process.exit(2); }
 const userData = mkdtempSync(join(tmpdir(), 'absperr-test-'));
 // Planungsdatei außerhalb des Datenordners; ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge
-const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-')), PLANFILE = join(planDir, 'test.absperrplanung');
-const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore', env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE } });
+const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-')), PLANFILE = join(planDir, 'test.absperrplanung'), PDFFILE = join(planDir, 'test.pdf');
+const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore', env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE, ABSPERR_TEST_PDFFILE: PDFFILE } });
 // Die App immer beenden, auch wenn der Test abbricht
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
 process.on('exit', cleanup); process.on('uncaughtException', (e) => { console.error(e); cleanup(); process.exit(1); });
@@ -126,6 +126,12 @@ await ev(`(document.querySelectorAll('#posts li')[0].click(), 1)`); await sleep(
 await ev(`(document.querySelector('#info .copy.sec').click(), 1)`); await sleep(300);
 const copied = await ev(`document.getElementById('flash').textContent`);
 ok(/^Kopiert: \d+\.\d+, \d+\.\d+$/.test(copied), `Koordinate aus der Infokarte kopiert (${copied})`);
+// Einsatzkräfte in der Infokarte ändern: die Summe in der Statuszeile folgt, danach wieder zurück
+const kr = async () => +(await sumText()).match(/(\d+) Kräfte/)[1];
+const k0 = await kr(); await ev(`(document.querySelector('#info [data-a=plus]').click(), 1)`); await sleep(150);
+const k1 = await kr(), shownPer = await ev(`document.querySelector('#info output').textContent`);
+await ev(`(document.querySelector('#info [data-a=minus]').click(), 1)`); await sleep(150);
+ok(k1 === k0 + 1 && await kr() === k0 && shownPer, `Einsatzkräfte in der Infokarte geändert (${k0} → ${k1} → ${await kr()})`);
 await key('Escape', 'Escape', 27);
 
 // Planung von Hand (ADR-0007): Posten löschen öffnet eine Lücke, ein Posten von Hand an der Lücke schließt sie
@@ -189,13 +195,18 @@ if (pop) {
   const q = await pev(`(() => { const s = document.querySelector('.sheet.quer'); return s ? { page: getComputedStyle(s).page, legend: s.innerText } : null; })()`);
   ok(q && q.page === 'quer' && q.legend.includes('Bereitstellungsraum') && q.legend.includes('Zugtrupp') && q.legend.includes('Jonas Köritz'), `Übersicht quer mit Legende${q ? '' : ': fehlt'}`);
   await ps('Emulation.setEmulatedMedia', { media: 'print' });
-  const d = await pev(`(async () => { await document.fonts.ready; const cs = [...document.querySelectorAll('.card')]; return { cards: cs.length, rows: document.querySelectorAll('table.list tbody tr').length, over: cs.filter((c) => c.scrollHeight > c.clientHeight + 1).length, mm: cs.length ? +(cs[0].getBoundingClientRect().height / 3.7795).toFixed(0) : 0, fonts: [...document.fonts].filter((f) => f.status === 'loaded').length }; })()`);
+  const d = await pev(`(async () => { await document.fonts.ready; const cs = [...document.querySelectorAll('.card')]; return { head: cs[0]?.querySelector('.chead')?.innerText || '', notes: document.querySelectorAll('.note-lines').length, cards: cs.length, rows: document.querySelectorAll('table.list tbody tr').length, over: cs.filter((c) => c.scrollHeight > c.clientHeight + 1).length, mm: cs.length ? +(cs[0].getBoundingClientRect().height / 3.7795).toFixed(0) : 0, fonts: [...document.fonts].filter((f) => f.status === 'loaded').length }; })()`);
   ok(d.cards === nPosts && d.rows === nPosts, `Postenliste mit ${d.rows} Zeilen und ${d.cards} Handkarten`);
   // Druckbereich A4 quer: 210 mm minus 2 × 12 mm Rand = 186 mm; das Kartenbild darf nicht auf eine zweite Seite rutschen
   const qmm = await pev(`Math.round(document.querySelector('.sheet.quer').getBoundingClientRect().height / 3.7795)`);
   ok(qmm > 150 && qmm <= 186, `Übersicht passt auf eine Seite A4 quer (${qmm} mm hoch)`);
   ok(d.over === 0 && d.mm > 250 && d.mm <= 297, `jede Handkarte passt auf eine A4-Seite (${d.mm} mm hoch, ${d.over} übervoll)`);
   ok(d.fonts >= 3, `Schriften im Druckfenster geladen (${d.fonts})`);
+  ok(/Funkrufname/.test(d.head) && /Ankunft gemeldet/.test(d.head) && d.notes === 0, 'Handkarte: Funkrufname und Ankunft im Kopf, kein Notizenblock');
+  // PDF direkt aus dem Druckfenster (ABSPERR_TEST_PDFFILE ersetzt den Dialog): erste Seite quer, Handkarten hochkant
+  const pdf = await ev('window.absperr.savePdf()');
+  const boxes = existsSync(PDFFILE) ? [...readFileSync(PDFFILE, 'latin1').matchAll(/\/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(+m[1]), Math.round(+m[2])]) : [];
+  ok(pdf?.name === 'test.pdf' && boxes.length >= nPosts + 2 && boxes[0][0] > boxes[0][1] && boxes.slice(1).every(([w, h]) => h > w), `PDF gespeichert: ${boxes.length} Seiten, erste quer${boxes.length && boxes[0][0] > boxes[0][1] ? '' : ' (nicht quer)'}`);
   await pev(`(() => { const a = document.querySelector('input[data-k]'); if (!a) return 0; a.value = '12:30'; a.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   const synced = await pev(`(() => { const a = document.querySelector('input[data-k]'); return a ? [...document.querySelectorAll('[data-k="' + a.getAttribute('data-k') + '"]')].every((x) => x.value === '12:30') : true; })()`);
   ok(synced, 'Eingaben im Druckfenster gleichen sich ab (Verhalten ohne eingebettetes Skript)');
@@ -206,7 +217,8 @@ if (pop) {
 clearInterval(sampler); sample();
 const log = join(userData, 'netzsperre.log');
 ok(!existsSync(log) || !readFileSync(log, 'utf8').trim(), `Netzsperre musste nichts abfangen${existsSync(log) ? ': ' + readFileSync(log, 'utf8').trim().split('\n').slice(0, 3).join(' · ') : ''}`);
-const geofabrik = new Set((await lookup('download.geofabrik.de', { all: true })).map((a) => a.address));
+// Erlaubt sind Geofabrik und dessen Spiegel bei der GWDG, auf den Geofabrik große Auszüge weiterleitet (ADR-0003)
+const geofabrik = new Set([...(await lookup('download.geofabrik.de', { all: true })), ...(await lookup('ftp.gwdg.de', { all: true }))].map((a) => a.address));
 const foreign = [...remotes].filter((ip) => !geofabrik.has(ip) && !/^(127\.|::1$|::ffff:127\.)/.test(ip));
 ok(foreign.length === 0, `Verbindungen der App: ${[...remotes].join(', ') || 'keine'}${foreign.length ? ' – fremd: ' + foreign.join(', ') : ''}`);
 ok(netLog().every((l) => l.includes('https://download.geofabrik.de/') || l.includes('https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/')), `netz.log: ${netLog().length} Anfragen, alle an download.geofabrik.de oder dessen Spiegel`);

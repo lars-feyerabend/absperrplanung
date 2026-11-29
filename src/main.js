@@ -279,15 +279,18 @@ function select(i, focus) {
   const info = $('info');
   const origin = p.origin === 'hand' ? 'von Hand' : p.origin ? 'berechnet' : '';
   const utm = toUTMREF(p.lat, p.lon), dec = toGoogle(p.lat, p.lon);
-  info.innerHTML = `<div class="ihead"><span class="pnum${p.cat ? '' : ' free'}">${p.n}</span><b>Posten ${p.n}</b>`
+  // Kopf: Nummer und Herkunft; Kräfte nur in der Planung und dort direkt änderbar (Maintainer)
+  info.innerHTML = `<div class="ihead"><span class="pnum${p.cat ? '' : ' free'}" aria-label="Posten ${p.n}">${p.n}</span>${origin ? `<span class="ibadge">${origin}</span>` : ''}<span class="grow"></span>`
     + (ui === 'planen' ? `<button class="iconbtn del" data-a="del" type="button" aria-label="Posten löschen" title="Löschen (Entf)">${TRASH}</button>` : '')
     + `<button class="iconbtn" data-a="x" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
-    + `<div class="ibody"><div class="ititle">${esc(p.desc.text)}</div><div class="imeta">${esc([p.desc.kinds, p.desc.shift].filter(Boolean).join(', '))}</div>`
-    + `<div class="imeta">${kraefte(p.per)}${origin ? `<span class="ibadge">${origin}</span>` : ''}</div></div>`
+    + `<div class="ibody"><div class="ititle">${esc(p.desc.text)}</div><div class="imeta">${esc([p.desc.kinds, p.desc.shift].filter(Boolean).join(', '))}</div></div>`
+    + (ui === 'planen' ? `<div class="iper"><span>Einsatzkräfte</span><span class="stepper"><button type="button" data-a="minus" aria-label="Eine Kraft weniger"${p.per <= 1 ? ' disabled' : ''}>−</button><output aria-live="polite">${p.per}</output><button type="button" data-a="plus" aria-label="Eine Kraft mehr"${p.per >= 20 ? ' disabled' : ''}>+</button></span></div>` : '')
     + `<div class="icoords"><button class="copy" type="button" data-copy="${utm}" title="UTMREF kopieren"><span class="v">${utm}</span>${COPY}</button>`
     + `<button class="copy sec" type="button" data-copy="${dec}" title="Dezimalgrad kopieren"><span class="v">${dec}</span>${COPY}</button></div>`;
   info.querySelector('[data-a=x]').addEventListener('click', () => select(-1));
   info.querySelector('[data-a=del]')?.addEventListener('click', () => deletePost(st.sel));
+  info.querySelector('[data-a=minus]')?.addEventListener('click', () => setPer(st.sel, -1));
+  info.querySelector('[data-a=plus]')?.addEventListener('click', () => setPer(st.sel, 1));
   info.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => { copyText(b.dataset.copy); b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1200); }));
   info.classList.add('on');
   if (focus) { if (view.s < 1.2) view.s = 1.5; view.cx = p.x + (W / 2 - visArea().cx) / view.s; view.cy = p.y; }
@@ -355,11 +358,26 @@ function draw() {
     marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft, symbolImage,
     grid: S.grid ? gridLines(st.proj, [view.cx - W / 2 / view.s, view.cy - H / 2 / view.s, view.cx + W / 2 / view.s, view.cy + H / 2 / view.s], view.s) : null,
     gridLeft: TOOLBAR_W, gridTop: 0, measure: ui === 'planen' ? measure : null });
+  if (ghostAt && ui === 'planen' && tool === 'post' && st.net) drawGhost();
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
 let rafD = 0; const reqDraw = () => { cancelAnimationFrame(rafD); rafD = requestAnimationFrame(draw); };
+// Werkzeug „Posten setzen“: gestrichelter Posten dort, wo er mit dem Einrasten am Weg landen würde (Maintainer)
+let ghostAt = null;
+function drawGhost() {
+  const g = postAt(st.net, ghostAt[0], ghostAt[1], { minPer: S.minPer, R: pl.radius });
+  const sx = (v) => (v - view.cx) * view.s + W / 2, sy = (v) => (v - view.cy) * view.s + H / 2;
+  const x = sx(g.x), y = sy(g.y), cx = sx(ghostAt[0]), cy = sy(ghostAt[1]), col = g.cat ? pal.post : '#8A909C';
+  ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (Math.hypot(x - cx, y - cy) > 6) { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
+  if (g.members.length > 1) { ctx.fillStyle = col; ctx.globalAlpha = 0.6; g.members.forEach((m) => { ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), 3, 0, Math.PI * 2); ctx.fill(); }); ctx.globalAlpha = 1; }
+  ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.fillStyle = col; ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.setLineDash([4, 3]); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
+  ctx.restore();
+}
 const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null, draft = null, measure = null;
 const projMarks = () => pl.marks.map((m) => project(m, st.proj));
 const localXY = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -505,10 +523,17 @@ function changed(selObj) {
 }
 const snapAt = (wx, wy) => decorate([postAt(st.net, wx, wy, { minPer: S.minPer, R: pl.radius })], 'hand')[0];
 function addPostAt(wx, wy) { record(); const p = snapAt(wx, wy); pl.posts.push(p); changed(p); }
-function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.id = p.id; pl.posts[pl.posts.indexOf(p)] = q; changed(q); }
+function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.id = p.id; if (p.perSet) { q.per = p.per; q.perSet = true; } pl.posts[pl.posts.indexOf(p)] = q; changed(q); }
 function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl.posts.splice(i, 1); changed(null); }
+/** Einsatzkräfte eines Postens von Hand ändern (1 bis 20); bleibt beim Verschieben erhalten, „Neu berechnen“ setzt zurück. */
+function setPer(i, d) {
+  const p = pl.posts[i]; if (!p) return;
+  const v = Math.min(20, Math.max(1, p.per + d)); if (v === p.per) return;
+  record(); p.per = v; p.perSet = true; pl.edited = true; renderSide(); select(i, false);
+}
 function setTool(t) {
   tool = t;
+  if (tool !== 'post' && ghostAt) { ghostAt = null; reqDraw(); }
   tools.mark(tool);
   if (tool !== 'messen' && measure) { measure = null; $('measbar').hidden = true; }
   if (tool !== 'zeichen') pendingSymbol = null;
@@ -631,6 +656,7 @@ $('printgo').onclick = () => { S.printGray = $('bw').checked; save(); $('printdl
 function startPrint() {
   const gray = !!S.printGray;
   openPrintWindow({
+    savePdf: API?.savePdf ? () => API.savePdf() : null,
     posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: pl.posts.length ? st.seal?.open || 0 : 0, unchecked: !!st.seal?.unchecked,
     daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
     gridFor: S.grid ? (v, w, h) => gridLines(st.proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
@@ -677,8 +703,11 @@ async function copyText(t) {
   catch { flash('Kopieren hat nicht geklappt.'); }
 }
 let cursorLL = null, overMap = false;
-cv.addEventListener('pointerenter', () => { overMap = true; });
-cv.addEventListener('pointerleave', () => { overMap = false; });
+// Der Hinweis auf ⌘ C steht in der Statuszeile, solange der Mauszeiger über der Karte ist
+const copyHint = (on) => { $('copyhint').hidden = !(on && S.coords && center); };
+if (!/Mac/.test(navigator.platform)) $('copyhint').querySelector('kbd').textContent = 'Strg+C';
+cv.addEventListener('pointerenter', () => { overMap = true; copyHint(true); });
+cv.addEventListener('pointerleave', () => { overMap = false; copyHint(false); });
 function copyCursor() { if (overMap && cursorLL) copyText(toGoogle(...cursorLL)); }
 /** Koordinaten unter dem Mauszeiger; die Stellenzahl folgt dem Maßstab (unter 1 m je Pixel fünf Ziffern je Achse). */
 function showCoords(x, y) {
@@ -694,7 +723,9 @@ cv.addEventListener('pointermove', (e) => {
   if (S.coords && W) showCoords(x, y);
   if (draft) { draft.cursor = toWorld(x, y); reqDraw(); }
   if (measure && !measure.done) { measure.cursor = toWorld(x, y); updateMeasure(); }
+  if (ui === 'planen' && tool === 'post' && st.net) { ghostAt = toWorld(x, y); reqDraw(); } else if (ghostAt) { ghostAt = null; reqDraw(); }
 });
+cv.addEventListener('pointerleave', () => { if (ghostAt) { ghostAt = null; reqDraw(); } });
 // ---------- Messen (ADR-0007) ----------
 // Vorübergehend: Die Messung gehört nicht zur Planung und landet weder im Rückgängig noch in der Datei, außer man
 // übernimmt sie als Linie.
