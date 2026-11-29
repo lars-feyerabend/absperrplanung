@@ -48,7 +48,25 @@ export function parse(text) {
       id: String(p.id || newId('p')), lat: p.lat, lon: p.lon, origin: p.origin === 'hand' ? 'hand' : 'berechnet',
       per: num(p.per) ? p.per : 2, blocks: { segs: p.blocks?.segs || [], nodes: p.blocks?.nodes || [] },
     })),
-    marks: (Array.isArray(j.marks) ? j.marks : []).filter((m) => m && Array.isArray(m.pts) && m.pts.every((q) => num(q[0]) && num(q[1]))),
+    marks: cleanMarks(j.marks),
   };
   return { plan, settings: j.settings || null, daten: j.daten || [] };
+}
+
+// Markierungen aus einer Datei: nur bekannte Arten mit genug Punkten und erlaubten Werten. Eine geteilte Datei ist
+// fremder Inhalt; eine beschädigte Markierung darf weder das Zeichnen abbrechen noch Text in die Oberfläche schleusen.
+const STORED_MIN = { linie: 2, pfeil: 2, flaeche: 3, rechteck: 2, kreis: 1, text: 1, zeichen: 1 };
+const COLORS = ['rot', 'orange', 'gelb', 'gruen', 'blau', 'violett', 'braun', 'schwarz'];
+const SYMBOL_ID = /^[a-z0-9-]+\/[a-z0-9-]+$/;
+function cleanMarks(list) {
+  return (Array.isArray(list) ? list : []).filter((m) => m && STORED_MIN[m.kind] && Array.isArray(m.pts) && m.pts.length >= STORED_MIN[m.kind]
+    && m.pts.length <= 5000 && m.pts.every((q) => Array.isArray(q) && num(q[0]) && num(q[1]) && Math.abs(q[0]) <= 90 && Math.abs(q[1]) <= 180)
+    && (m.kind !== 'zeichen' || SYMBOL_ID.test(String(m.symbol))))
+    .map((m) => ({
+      id: String(m.id || newId('m')).slice(0, 40), kind: m.kind, name: String(m.name ?? '').slice(0, 200),
+      color: COLORS.includes(m.color) ? m.color : 'rot', fill: ['keine', 'transparent', 'schraffur'].includes(m.fill) ? m.fill : 'keine',
+      line: m.line === 'gestrichelt' ? 'gestrichelt' : 'voll', arrow: m.arrow === 'beide' ? 'beide' : 'ende',
+      pts: m.pts.map((q) => [q[0], q[1]]), r: num(m.r) ? Math.max(0, Math.min(100000, m.r)) : 0, text: String(m.text ?? '').slice(0, 2000),
+      ...(m.kind === 'zeichen' ? { symbol: String(m.symbol), size: ['s', 'm', 'l'].includes(m.size) ? m.size : 'm' } : {}),
+    }));
 }

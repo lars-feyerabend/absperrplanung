@@ -54,7 +54,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .qhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6mm; border-bottom: .6mm solid #14213D; padding-bottom: 2mm; }
 .qhead h1 { margin: 0; }
 .qhead p { margin: 0; color: #4A5263; font-size: 9.5pt; text-align: right; }
-.qbody { display: grid; grid-template-columns: 1fr 64mm; gap: 5mm; height: 172mm; margin-top: 3mm; }
+.qbody { display: grid; grid-template-columns: 1fr 64mm; gap: 5mm; height: 164mm; margin-top: 3mm; } /* Kopf etwa 15 mm, zusammen unter 186 mm */
 .qmap { width: 100%; height: 100%; object-fit: contain; border: .3mm solid #9AA1AD; display: block; min-height: 0; }
 .qleg { font-size: 8.6pt; overflow: hidden; display: flex; flex-direction: column; gap: 1mm; }
 .qleg h3 { font: 700 10.5pt "Barlow Condensed", Arial, sans-serif; margin: 2mm 0 .5mm; }
@@ -147,11 +147,11 @@ export function openPrintWindow(o) {
     const sum = posts.reduce((s, p) => s + p.per, 0);
     const cLL = toGoogle(center.lat, center.lon);
     const common = { R, tol, posts, marks, gray, symbolImage, entrances: o.entrances || null };
-    // Übersicht: Bildfläche im Seitenverhältnis des Kartenfelds (205 × 172 mm)
-    const OW = 1640, OH = 1376, os = Math.min(OW / (x2 - x1), OH / (y2 - y1));
+    // Übersicht: Bildfläche im Seitenverhältnis des Kartenfelds (204 × 164 mm)
+    const OW = 1640, OH = 1318, os = Math.min(OW / (x2 - x1), OH / (y2 - y1));
     const ov = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, s: os };
     // Zeichen und Markierungen in fester Papiergröße: Kartenfeld 205 mm breit, Handkarte etwa 186 mm
-    const overview = renderToDataURL(data, ov, OW, OH, { ...common, markScale: OW / 205 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
+    const overview = renderToDataURL(data, ov, OW, OH, { ...common, markScale: OW / 204 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
     const warn = o.unchecked ? 'Achtung: Ob die Linie dicht ist, ließ sich nicht prüfen.' : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
     const legendMarks = marks.filter((pm) => pm.m.name || pm.m.kind === 'text').map((pm) => `<div class="row${pm.m.kind === 'zeichen' ? ' z' : ''}"><img src="${swatch(pm.m, gray, symbolImage)}" alt=""><span>${esc(pm.m.kind === 'text' ? pm.m.text : pm.m.name)}<br><small>${esc(KINDS[pm.m.kind])}</small></span></div>`).join('');
     const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 1.6; x.setLineDash([5, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();

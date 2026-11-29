@@ -105,6 +105,12 @@ for (const [R2, R] of [[500, 300], [700, 400], [400, 250], [200, 300]]) {
   ok((() => { try { parse('{"app":"anderes"}'); return false; } catch { return true; } })(), 'Fremde Datei wird abgelehnt');
   const p = parse(serialize({ ...emptyPlan(), center: { lat: LAT, lon: LON, label: 'X' }, radius: 1200, marks: [{ id: 'm1', kind: 'flaeche', pts: [[50.75, 6.15], [50.76, 6.16], [50.75, 6.17]] }] }, OPTS));
   ok(p.plan.radius === 1000 && p.plan.marks.length === 1 && p.settings.tol === 25, 'Dateiformat hin und zurück, Radius auf 1 000 m begrenzt');
+  // Beschädigte oder fremde Markierungen fallen beim Öffnen heraus
+  const bad = parse(JSON.stringify({ app: 'absperrplanung', format: 1, center: { lat: LAT, lon: LON }, radius: 300, posts: [], marks: [
+    { kind: 'rechteck', pts: [[50.75, 6.15]] }, { kind: 'unbekannt', pts: [[50.75, 6.15]] }, { kind: 'zeichen', symbol: '"><img onerror=x>', pts: [[50.75, 6.15]] },
+    { kind: 'kreis', pts: [[50.75, 6.15]], r: 'x', color: 'lila', name: 'Sammelplatz' }, { kind: 'zeichen', symbol: 'thw-einheiten/zugtrupp', size: 'riesig', pts: [[50.75, 6.15]] },
+  ] }));
+  ok(bad.plan.marks.length === 2 && bad.plan.marks[0].color === 'rot' && bad.plan.marks[0].r === 0 && bad.plan.marks[1].size === 'm', `Beschädigte Markierungen beim Öffnen verworfen oder berichtigt (${bad.plan.marks.length} übrig)`);
 }
 
 console.log(fail ? `${fail} Fehler.` : 'Planung: alle Prüfungen bestanden.');

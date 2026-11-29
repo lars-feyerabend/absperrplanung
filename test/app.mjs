@@ -172,6 +172,9 @@ if (pop) {
   await ps('Emulation.setEmulatedMedia', { media: 'print' });
   const d = await pev(`(async () => { await document.fonts.ready; const cs = [...document.querySelectorAll('.card')]; return { cards: cs.length, rows: document.querySelectorAll('table.list tbody tr').length, over: cs.filter((c) => c.scrollHeight > c.clientHeight + 1).length, mm: cs.length ? +(cs[0].getBoundingClientRect().height / 3.7795).toFixed(0) : 0, fonts: [...document.fonts].filter((f) => f.status === 'loaded').length }; })()`);
   ok(d.cards === nPosts && d.rows === nPosts, `Postenliste mit ${d.rows} Zeilen und ${d.cards} Handkarten`);
+  // Druckbereich A4 quer: 210 mm minus 2 × 12 mm Rand = 186 mm; das Kartenbild darf nicht auf eine zweite Seite rutschen
+  const qmm = await pev(`Math.round(document.querySelector('.sheet.quer').getBoundingClientRect().height / 3.7795)`);
+  ok(qmm > 150 && qmm <= 186, `Übersicht passt auf eine Seite A4 quer (${qmm} mm hoch)`);
   ok(d.over === 0 && d.mm > 250 && d.mm <= 297, `jede Handkarte passt auf eine A4-Seite (${d.mm} mm hoch, ${d.over} übervoll)`);
   ok(d.fonts >= 3, `Schriften im Druckfenster geladen (${d.fonts})`);
   await pev(`(() => { const a = document.querySelector('input[data-k]'); if (!a) return 0; a.value = '12:30'; a.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
