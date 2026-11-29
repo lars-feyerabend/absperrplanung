@@ -79,6 +79,37 @@ export async function collectElements(lat, lon, readers) {
   return elements;
 }
 
+/** Schlüssel aller Zellen, die ein Rechteck in Breite und Länge berühren. */
+export function cellsInBox(lat1, lon1, lat2, lon2) {
+  const out = [];
+  for (let a = Math.floor(Math.min(lat1, lat2) / CELL_DLAT); a <= Math.floor(Math.max(lat1, lat2) / CELL_DLAT); a++)
+    for (let o = Math.floor(Math.min(lon1, lon2) / CELL_DLON); o <= Math.floor(Math.max(lon1, lon2) / CELL_DLON); o++) out.push(`${a}_${o}`);
+  return out;
+}
+
+/**
+ * Kartendetails für einen Ausschnitt (ADR-0007): alle Objekte der genannten Zellen, ohne Umkreis, in der
+ * Projektion um lat0/lon0. Nur zum Zeichnen; gerechnet wird weiter mit den Daten um den Mittelpunkt.
+ */
+export async function loadCellsArea(lat0, lon0, keys, read) {
+  const seen = new Set(), elements = [];
+  const texts = await Promise.all(keys.map((k) => read(k)));
+  for (const text of texts) {
+    if (!text) continue;
+    for (const line of text.split('\n')) {
+      if (!line) continue;
+      const id = line.slice(0, line.indexOf('\t'));
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const { tags, pts } = decodeLine(line);
+      if (!pts.length) continue;
+      if (id[0] === 'n') elements.push({ type: 'node', id, lat: pts[0].lat, lon: pts[0].lon, tags });
+      else elements.push({ type: 'way', id, tags, geometry: pts });
+    }
+  }
+  return buildArea(lat0, lon0, { elements }, { source: 'ansicht' });
+}
+
 /** Lädt die Daten um einen Mittelpunkt aus den Regionspaketen; meta beschreibt Herkunft und Stand. */
 export async function loadAreaFromRegions(lat, lon, readers, meta = {}) {
   const elements = await collectElements(lat, lon, readers);

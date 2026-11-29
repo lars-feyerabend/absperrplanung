@@ -1,8 +1,18 @@
 // Kartendarstellung auf Canvas (Bildschirm und Druck).
+import { drawMarks, drawMeasure } from './marks.js';
+import { gridLabel } from './grid.js';
 export const LIGHT = {
   bg: '#F2F1EC', bld: '#D9D5CC', bldEdge: '#C8C3B8', forest: '#DCE8D2', green: '#E4EDD8', res: '#ECE9E3', ind: '#E6E1EA',
   water: '#BFD6EA', road: '#FFFFFF', casing: '#BDB7AC', minor: '#A9A397', rail: '#8A8A8A', label: '#2E333D', thw: '#003399', ink: '#14213D',
   main: '#C8102E', ramp: '#7A1F5C', minor_c: '#E07A00', service: '#8A6F3A', track: '#4E8A3E', foot: '#1F8A8A', mw: '#555B66',
+  post: '#E8710A', safe: '#1E9E4A',
+};
+// Graustufen für den Schwarzweiß-Druck (ADR-0007): Karte hell und grau, Absperrung und Posten schwarz
+export const GRAY = {
+  bg: '#F6F6F6', bld: '#DCDCDC', bldEdge: '#C4C4C4', forest: '#EBEBEB', green: '#EFEFEF', res: '#F1F1F1', ind: '#ECECEC',
+  water: '#D2D2D2', road: '#FFFFFF', casing: '#B4B4B4', minor: '#9C9C9C', rail: '#808080', label: '#222222', thw: '#000000', ink: '#000000',
+  main: '#333333', ramp: '#333333', minor_c: '#333333', service: '#333333', track: '#333333', foot: '#333333', mw: '#333333',
+  post: '#333333', safe: '#555555',
 };
 export function paletteFromCSS() {
   const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -10,6 +20,7 @@ export function paletteFromCSS() {
     bg: v('--map-bg'), bld: v('--map-bld'), bldEdge: v('--map-bld-edge'), forest: v('--map-forest'), green: v('--map-green'), res: v('--map-res'), ind: v('--map-ind'),
     water: v('--map-water'), road: v('--map-road'), casing: v('--map-casing'), minor: v('--map-minor'), rail: v('--map-rail'), label: v('--map-label'), thw: v('--thw'), ink: v('--ink'),
     main: v('--c-main'), ramp: v('--c-ramp'), minor_c: v('--c-minor'), service: v('--c-service'), track: v('--c-track'), foot: v('--c-foot'), mw: v('--c-mw'),
+    post: v('--post'), safe: v('--safe'),
   };
 }
 export function catColor(pal, id) { return id === 'minor' ? pal.minor_c : pal[id]; }
@@ -60,7 +71,7 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
   for (const p of ov.places) {
     if (s < (PLACE_MIN_S[p.kind] ?? 1)) continue;
     const x = sx(p.x), y = sy(p.y); if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
-    const size = PLACE_FONT[p.kind] || 11; ctx.font = `${p.kind === 'city' || p.kind === 'town' ? 600 : 500} ${size}px "Barlow",sans-serif`;
+    const size = PLACE_FONT[p.kind] || 11; ctx.font = `${p.kind === 'city' || p.kind === 'town' ? 600 : 500} ${size}px "Inter",sans-serif`;
     const w = ctx.measureText(p.name).width / 2 + 4, h = size / 2 + 3;
     if (taken.some((t) => Math.abs(t.x - x) < t.w + w && Math.abs(t.y - y) < t.h + h)) continue;
     taken.push({ x, y, w, h }); ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y);
@@ -69,7 +80,12 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
 
 /**
  * view: {cx, cy, s} (Weltkoordinaten in m, s = px je m)
- * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center}
+ * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center, sealGeo, entrances}
+ *   sealGeo: { inside, leak } als Strecken [x1, y1, x2, y2, …] für das Overlay „Gesperrter Bereich“ (ADR-0007)
+ *   entrances: offene Zugänge [{ x, y }], rot markiert
+ *   marks: projizierte Markierungen (marks.js, project), msel: gewählte, draft: Markierung im Entstehen, gray: Schwarzweiß
+ *   grid: UTMREF-Gitter aus grid.js (gridLines), gridLeft/gridTop: Rand für die Beschriftung; measure: laufende Messung
+ *   markScale: Vergrößerung von Markierungen und Zeichen (Druck: Pixel je Millimeter durch 4, damit Zeichen 7, 10 und 14 mm groß werden)
  *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
  *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
@@ -83,7 +99,7 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
   const vis = (f) => { const b = bb(f); return b[2] >= vb[0] && b[0] <= vb[2] && b[3] >= vb[1] && b[1] <= vb[3]; };
   const path = (p, close) => { ctx.beginPath(); ctx.moveTo(sx(p[0]), sy(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(sx(p[i]), sy(p[i + 1])); if (close) ctx.closePath(); };
   if (opts.overview && (!data || s < DETAIL_MIN)) drawOverview(ctx, opts.overview, sx, sy, s, W, H, pal, vis, path);
-  if (!data || s < DETAIL_MIN) { drawCenter(ctx, sx, sy, s, W, H, pal, opts, []); return; }
+  if (!data || s < DETAIL_MIN) { drawGrid(ctx, opts.grid, sx, sy, W, H, { left: opts.gridLeft, top: opts.gridTop }); drawCenter(ctx, sx, sy, s, W, H, pal, opts, []); return; }
 
   for (const a of data.area) { const k = AREA[a.k]; if (!k || !vis(a)) continue; ctx.fillStyle = pal[k]; path(a.p, true); ctx.fill(); }
   for (const w of data.water) { if (!vis(w)) continue; if (w.k === 'a') { ctx.fillStyle = pal.water; path(w.p, true); ctx.fill(); } else { ctx.strokeStyle = pal.water; ctx.lineWidth = Math.max(1.5, 3 * s); path(w.p, false); ctx.stroke(); } }
@@ -119,7 +135,30 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
     }
   }
 
+  drawGrid(ctx, opts.grid, sx, sy, W, H, { left: opts.gridLeft, top: opts.gridTop });
   drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads);
+}
+
+/** UTMREF-Gitter mit Beschriftung: Ostwerte am oberen, Nordwerte am linken Rand (ab left, top). */
+export function drawGrid(ctx, g, sx, sy, W, H, o = {}) {
+  if (!g) return;
+  const k = o.scale || 1, left = o.left ?? 0, top = o.top ?? 0;
+  ctx.save(); ctx.lineWidth = k;
+  for (const l of g.lines) {
+    ctx.strokeStyle = l.kind === 'Z' ? 'rgba(20,33,61,.8)' : 'rgba(20,33,61,.4)'; ctx.setLineDash(l.kind === 'Z' ? [8 * k, 5 * k] : []);
+    ctx.beginPath(); l.pts.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)))); ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.font = `500 ${11 * k}px "IBM Plex Mono",monospace`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const cross = (P, ax, v) => { for (let i = 1; i < P.length; i++) { const a = P[i - 1][ax], b = P[i][ax]; if (a !== b && (a - v) * (b - v) <= 0) { const t = (v - a) / (b - a); return [P[i - 1][0] + t * (P[i][0] - P[i - 1][0]), P[i - 1][1] + t * (P[i][1] - P[i - 1][1])]; } } return null; };
+  for (const l of g.lines) {
+    if (l.kind === 'Z') continue;
+    const P = l.pts.map(([x, y]) => [sx(x), sy(y)]), hit = l.kind === 'E' ? cross(P, 1, top + 10 * k) : cross(P, 0, left + 14 * k);
+    if (!hit || hit[0] < left || hit[0] > W || hit[1] < top || hit[1] > H) continue;
+    const t = gridLabel(l.value, g.step), w = ctx.measureText(t).width + 6 * k;
+    ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(hit[0] - w / 2, hit[1] - 7 * k, w, 14 * k);
+    ctx.fillStyle = '#14213D'; ctx.fillText(t, hit[0], hit[1] + 0.5);
+  }
+  ctx.restore();
 }
 
 // Kreis, Straßennamen, Mittelpunkt und Posten (im Übersichtsmaßstab ohne Straßennamen)
@@ -136,6 +175,11 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   }
   if (opts.labels && s > 0.9) drawLabels(ctx, roads, sx, sy, s, W, H, pal, opts.labelSize || 12);
 
+  // Overlay „Gesperrter Bereich“: abgeschirmte Wege innerhalb der Linie grün, Wege nach außen rot (Ampellogik, Maintainer)
+  const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
+  if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.safe, 0.6), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
+  if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft, symbolImage: opts.symbolImage, scale: opts.markScale || 1 });
+  if (opts.measure) drawMeasure(ctx, opts.measure, sx, sy);
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
 
@@ -145,18 +189,25 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
     if (x < -30 || y < -30 || x > W + 30 || y > H + 30) return;
     const focus = opts.focus === i, sel = opts.sel === i, other = opts.focus != null && !focus;
     const r = focus ? 20 : sel ? 15 : other ? 9 : 11;
-    if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = catColor(pal, m.road.cat.id); ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
+    if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = pal.post; ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
     if (focus) { ctx.beginPath(); ctx.arc(x, y, r + 10, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); }
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = other ? '#8A909C' : catColor(pal, p.cat.id); ctx.fill();
+    ctx.fillStyle = other || !p.cat ? '#8A909C' : pal.post; ctx.fill(); // einheitlich orange (Maintainer); ohne Weg: freier Posten, grau
     ctx.lineWidth = sel || focus ? 3.5 : 2; ctx.strokeStyle = sel ? pal.ink : '#fff'; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${focus ? 20 : sel ? 14 : other ? 10 : 12}px "Barlow Condensed",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; ctx.font = `600 ${focus ? 17 : sel ? 12.5 : other ? 9 : 11}px "IBM Plex Mono",monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(p.n), x, y + 0.5);
   });
+  // Offene Zugänge: roter Ring mit Ausrufezeichen
+  for (const e of opts.entrances || []) {
+    const x = sx(e.x), y = sy(e.y);
+    if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = pal.main; ctx.stroke();
+    ctx.fillStyle = pal.main; ctx.font = '800 15px "Inter",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, y + 1);
+  }
 }
 
 function drawLabels(ctx, roads, sx, sy, s, W, H, pal, size) {
-  ctx.font = `500 ${size}px "Barlow",sans-serif`; ctx.fillStyle = pal.label; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `500 ${size}px "Inter",sans-serif`; ctx.fillStyle = pal.label; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3; ctx.strokeStyle = pal.bg; const seen = {};
   for (const r of roads) {
     if (!r.name || FOOT[r.hw] || r.hw === 'track' || r.area || (r.hw === 'service' && s < 2)) continue;
@@ -176,7 +227,7 @@ function drawLabels(ctx, roads, sx, sy, s, W, H, pal, size) {
 export function renderToDataURL(data, view, W, H, opts, dpr = 2) {
   const c = document.createElement('canvas'); c.width = W * dpr; c.height = H * dpr;
   const ctx = c.getContext('2d');
-  renderMap(ctx, W, H, dpr, view, data, { ...opts, pal: LIGHT, labels: true });
+  renderMap(ctx, W, H, dpr, view, data, { ...opts, pal: opts.gray ? GRAY : LIGHT, labels: true });
   decor(ctx, W, H, view.s);
   return c.toDataURL('image/png');
 }
@@ -187,9 +238,9 @@ function decor(ctx, W, H, s) {
   const len = m * s, x0 = 18, y0 = H - 22;
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(x0 - 8, y0 - 24, len + 16, 34);
   ctx.strokeStyle = '#14213D'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0, y0 - 6); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.lineTo(x0 + len, y0 - 6); ctx.stroke();
-  ctx.fillStyle = '#14213D'; ctx.font = '600 14px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(m >= 1000 ? (m / 1000) + ' km' : m + ' m', x0 + len / 2, y0 - 8);
+  ctx.fillStyle = '#14213D'; ctx.font = '500 13px "IBM Plex Mono",monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(m >= 1000 ? (m / 1000) + ' km' : m + ' m', x0 + len / 2, y0 - 8);
   const nx = W - 34, ny = 40;
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(nx, ny, 24, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#14213D'; ctx.beginPath(); ctx.moveTo(nx, ny - 18); ctx.lineTo(nx + 8, ny + 6); ctx.lineTo(nx, ny + 1); ctx.lineTo(nx - 8, ny + 6); ctx.closePath(); ctx.fill();
-  ctx.font = '700 13px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', nx, ny + 19);
+  ctx.font = '700 12px "Inter",sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', nx, ny + 19);
 }

@@ -11,7 +11,8 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | [0003](0003-nur-dienste-aus-der-eu.md) | Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland | Angenommen, Lizenzlink bleibt (Nachtrag 15.11.), Großbritannien zugelassen, Overpass und Photon entfallen, Geofabrik neu (Nachträge 29.11.) | 15.11.2026 |
 | [0004](0004-kosten-je-kreuzung-und-ausbuchtungen.md) | Kosten je Kreuzung statt je Wegabschnitt, Kreuzungsbereiche, Ausbuchtungen ohne Ausgang | Angenommen, Grenzwerte zur Prüfung | 15.11.2026 |
 | [0005](0005-offline-first-electron-mit-geofabrik-und-osmium.md) | Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium | Angenommen, umgesetzt; Release steht aus | 29.11.2026 |
-| [0006](0006-start-ohne-ort-und-koordinaten-eingabe.md) | Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe | Angenommen, umgesetzt | 29.11.2026 |
+| [0006](0006-start-ohne-ort-und-koordinaten-eingabe.md) | Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe | Angenommen, umgesetzt; Nachtrag: Planungen nur als Datei | 29.11.2026 |
+| [0007](0007-manuelle-planung.md) | Planung von Hand mit Markierungen, taktischen Zeichen, Speichern als Datei und Lageübersicht im Ausdruck | Angenommen, umgesetzt; Feinschliff offen | 29.11.2026 |
 
 ## Neue Einträge
 
