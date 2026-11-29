@@ -10,6 +10,11 @@ export function toUTM(lat, lon) {
     if (lon >= 0 && lon < 9) zone = 31; else if (lon >= 9 && lon < 21) zone = 33;
     else if (lon >= 21 && lon < 33) zone = 35; else if (lon >= 33 && lon < 42) zone = 37;
   }
+  return toUTMIn(zone, lat, lon);
+}
+
+/** UTM in einer vorgegebenen Zone, auch für Punkte knapp außerhalb (für das Gitter an Zonengrenzen). */
+export function toUTMIn(zone, lat, lon) {
   const lon0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
   const phi = lat * Math.PI / 180, lam = lon * Math.PI / 180;
   const N = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);

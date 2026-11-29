@@ -1,6 +1,6 @@
 # ADR-0006: Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe
 
-- **Status:** Angenommen; umgesetzt am 29.11.2026 mit dem Umbau nach ADR-0005
+- **Status:** Angenommen; umgesetzt am 29.11.2026 mit dem Umbau nach ADR-0005; Nachtrag zum Speichern als Datei (29.11.2026)
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer, auf Vorschläge von Claude
 - **Quelle:** Sitzung vom 29.11.2026 (offener Punkt „Adresseingabe ohne Startwert“)
@@ -29,3 +29,7 @@ Abzusperrende Bereiche sind sicherheitsrelevant (ADR-0005, Kontext). Ein gespeic
 - Das Regionspaket braucht eine vereinfachte Übersichtsebene, und der Renderer braucht Detailstufen, weil er heute alles zeichnet, was geladen ist. Beides gehört in die Probe des Paketformats (ADR-0005, „Offen“).
 - Für UTMREF fehlt die Rückrechnung in Dezimalgrad; die Hinrichtung steht in `toUTMREF` in `src/coords.js`.
 - Der Zwischenspeicher mit den Overpass-Antworten entfällt mit ADR-0005; bis zum Umbau liegen dort weiter die Mittelpunkte der letzten Abfragen.
+
+## Nachtrag vom 29.11.2026: Planungen nur als Datei
+
+Mit der Planung von Hand (ADR-0007) lässt sich eine Planung speichern, aber nur auf ausdrücklichen Wunsch als Datei an einem Ort, den der Nutzer im Dialog des Systems wählt („Planung öffnen …“, „Planung speichern“, „Speichern unter …“). Die App selbst behält weiterhin keinen Einsatzort: kein Mittelpunkt im Browser-Speicher, keine Liste zuletzt geöffneter Planungen, kein Eintrag in den zuletzt benutzten Dokumenten des Systems. Den Pfad der geöffneten Datei kennt nur der Hauptprozess, solange das Fenster offen ist. `test/app.mjs` prüft, dass der Datenordner der App nach Speichern und Öffnen weder Koordinate noch Ortsname der Planung enthält. Nicht vermeiden lässt sich, dass macOS sich den zuletzt benutzten Ordner des Dialogs merkt.

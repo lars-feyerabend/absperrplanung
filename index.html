@@ -4,101 +4,199 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Absperrplanung</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚧</text></svg>">
+<link rel="icon" href="assets/icon/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="app">
-  <div class="mapwrap" id="mapwrap">
-    <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
-    <div class="tools">
-      <button id="zin" aria-label="Hineinzoomen">+</button>
-      <button id="zout" aria-label="Herauszoomen">−</button>
-      <button id="fit" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
-      <button id="place" aria-pressed="false" aria-label="Mittelpunkt auf der Karte setzen" title="Mittelpunkt auf der Karte setzen"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg></button>
-    </div>
-    <div class="placebar" id="placebar">Auf die Karte tippen, um den Mittelpunkt zu setzen</div>
-    <div class="info" id="info" role="status"></div>
-    <div class="loading" id="loading">Lade Kartendaten …</div>
-    <div class="scale" id="scale"><i></i><span></span></div>
-    <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</div>
-  </div>
-  <aside class="panel">
-    <div class="head"><h1>Absperrplanung</h1><button class="btn" id="regbtn" type="button">Regionen</button></div>
-    <form class="search" id="searchform" autocomplete="off">
-      <div class="inwrap">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <input id="q" type="search" placeholder="Adresse, Ort oder Koordinaten" aria-label="Mittelpunkt suchen: Adresse, Ort, Dezimalgrad oder UTMREF">
+  <header class="kopf">
+    <div class="kopf-l">
+      <div class="menu">
+        <button class="iconbtn" id="menubtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Menü" title="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <div class="menupop" id="menu" role="menu" hidden>
+          <button role="menuitem" id="regbtn" type="button"><span>Regionen …</span></button>
+          <hr>
+          <button role="menuitem" id="openbtn" type="button"><span>Planung öffnen …</span><kbd>⌘ O</kbd></button>
+          <button role="menuitem" id="savebtn" type="button"><span>Planung speichern</span><kbd>⌘ S</kbd></button>
+          <button role="menuitem" id="saveasbtn" type="button"><span>Planung speichern unter …</span><kbd>⇧ ⌘ S</kbd></button>
+          <hr>
+          <button role="menuitemcheckbox" id="m-coords" type="button" aria-checked="true"><span>Koordinaten unter dem Mauszeiger</span></button>
+          <button role="menuitemcheckbox" id="m-grid" type="button" aria-checked="false"><span>UTMREF-Gitter</span></button>
+        </div>
       </div>
-      <button class="btn" type="submit">Suchen</button>
-    </form>
-    <ul class="sugg" id="sugg" role="listbox"></ul>
-    <div class="center"><span class="pin" aria-hidden="true"></span><div><b id="clabel">–</b><span id="csub"></span></div></div>
-    <div class="datasrc" id="datasrc"></div>
-    <p class="status" id="status" aria-live="polite"></p>
-
-    <div class="mode" role="group" aria-label="Rechenweg">
-      <button type="button" id="m-r" aria-pressed="true">Personal für Radius</button>
-      <button type="button" id="m-p" aria-pressed="false">Radius für Personal</button>
-    </div>
-    <div class="budget" id="budget">
-      <label for="avail">Verfügbare Einsatzkräfte</label>
-      <input type="number" id="avail" min="0" max="999" step="1" value="30">
+      <h1>Absperrplanung</h1>
     </div>
 
-    <div class="radius">
-      <div class="radius-top"><label for="r" id="rlabel">Sperrradius</label><span class="rval"><span id="rv">300</span><small>m</small></span></div>
-      <input type="range" id="r" min="0" max="1000" step="10" value="300">
-      <div class="rmeta"><span id="umfang"></span><span id="flaeche"></span></div>
+    <div class="kopf-m">
+      <form class="search pill" id="searchform" autocomplete="off" role="search">
+        <svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="q" type="search" placeholder="Adresse, Ort oder Koordinaten" aria-label="Mittelpunkt suchen: Adresse, Ort, Dezimalgrad oder UTMREF">
+        <button class="pillbtn" id="placebtn" type="button" aria-pressed="false" aria-label="Punkt auf der Karte setzen" title="Punkt auf der Karte setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+        <button class="pillbtn" id="searchcancel" type="button" aria-label="Suche abbrechen" title="Abbrechen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <ul class="sugg" id="sugg" role="listbox"></ul>
+      </form>
+      <div class="ortpill pill" id="centerbox" hidden>
+        <svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>
+        <div class="ctext"><b id="clabel">–</b><span id="csub"></span></div>
+        <button class="pillbtn" id="cbtn" type="button" aria-label="Mittelpunkt ändern" title="Mittelpunkt ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+      </div>
     </div>
 
-    <div class="result" aria-live="polite">
-      <div><span class="big" id="nposts">0</span><span class="cap">Absperrposten<br><span id="ncross">0</span> gesperrte Wege</span></div>
-      <div class="people"><span class="big" id="npeople">0</span><span class="cap" id="pcap">Einsatzkräfte<br>gesamt</span></div>
+    <div class="kopf-r">
+      <div class="kopfradius" id="kopfradius" hidden>
+        <label for="ortr">Radius</label>
+        <div class="radwrap">
+          <input type="number" id="ortr" min="0" max="1000" step="10" value="300" aria-describedby="radhint"><span class="unit">m</span>
+          <div class="radpop" id="radpop" hidden><input type="range" id="ortslider" min="0" max="1000" step="10" value="300" aria-label="Radius"><div class="radscale"><span>0</span><span>500</span><span>1.000 m</span></div></div>
+        </div>
+        <button class="iconbtn" id="reestimate" type="button" aria-label="Neu abschätzen" title="Neu abschätzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/><circle cx="12" cy="18" r="1.4"/></svg></button>
+      </div>
+      <button class="iconbtn" id="sidetoggle" type="button" aria-pressed="true" aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
     </div>
-    <p class="reach" id="reach" aria-live="polite"></p>
+  </header>
 
-    <h2>Personalbedarf je Radius</h2>
-    <svg id="chart" class="chart" viewBox="0 0 356 130" role="img" aria-label="Personalbedarf in Abhängigkeit vom Radius"></svg>
-
-    <h2>Wegearten und Besetzung je Posten</h2>
-    <table>
-      <thead><tr><th>Wegeart</th><th class="n">Posten</th><th class="n">Kräfte</th></tr></thead>
-      <tbody id="cats"></tbody>
-    </table>
-
-    <h2>Berechnung</h2>
-    <div class="settings">
-      <label for="tol">Verschiebung der Posten bis (m)</label><input type="number" id="tol" min="0" max="100" step="5" value="25">
-      <span class="hint">Posten dürfen so weit nach innen oder außen von der Kreislinie abweichen, wenn dadurch weniger Kräfte gebraucht werden, etwa weil eine Stichstraße dann ganz innen oder außen liegt.</span>
-      <label for="merge">Nahe Posten zusammenfassen bis (m)</label><input type="number" id="merge" min="0" max="50" step="1" value="5">
-      <label for="minper">Mindestens Kräfte je Posten</label><input type="number" id="minper" min="0" max="10" step="1" value="2">
-      <label for="bt"><input type="checkbox" id="bt">Brücken und Tunnel nicht zählen<button type="button" class="help" id="bthelp" aria-expanded="false" aria-controls="bttext">?</button></label><span></span>
-      <p class="helptext" id="bttext">Wegabschnitte, die in OpenStreetMap als Brücke oder Tunnel erfasst sind, werden ignoriert. Das ist sinnvoll, wenn eine Straße über oder unter dem Gebiet hindurchführt, ohne eine Verbindung hinein zu haben, etwa eine Autobahnbrücke oder ein Bahntunnel. Falsch ist es, wenn die Brücke selbst der Zugang ist, zum Beispiel eine Fußgängerbrücke, die im Gebiet endet: Dieser Zugang würde dann fehlen.</p>
+  <main class="main">
+    <div class="mapwrap" id="mapwrap">
+      <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
+      <div class="tools" id="plantools" role="toolbar" aria-label="Werkzeuge" hidden></div>
+      <div class="flyout" id="flyout" role="menu" hidden></div>
+      <div class="mapctl" role="toolbar" aria-label="Kartenansicht">
+        <button id="zin" type="button" aria-label="Hineinzoomen" title="Hineinzoomen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="zout" type="button" aria-label="Herauszoomen" title="Herauszoomen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button id="fit" type="button" aria-label="Auf den Umkreis zoomen" title="Auf den Umkreis zoomen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3.2"/></svg></button>
+        <button id="t-seal" type="button" aria-pressed="false" aria-label="Gesperrten Bereich zeigen" title="Gesperrten Bereich zeigen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
+      </div>
+      <div class="measbar" id="measbar" hidden><span id="meastext"></span><button class="btn sm" id="meastake" type="button">Als Linie übernehmen</button><button class="btn sm" id="measclear" type="button">Löschen</button></div>
+      <div class="placebar" id="placebar"></div>
+      <div class="info" id="info" role="dialog" aria-label="Posten"></div>
+      <div class="scale" id="scale"><i></i><span></span></div>
+      <div class="coordbox" id="coordbox"><span class="c1" id="cutm">Mauszeiger über die Karte bewegen</span><span class="c2"><span id="cdeg"></span><kbd id="copyhint" title="Dezimalgrad unter dem Mauszeiger kopieren">⌘C kopieren</kbd></span></div>
+      <div class="loading" id="loading">Lade Kartendaten …</div>
     </div>
 
-    <h2>Absperrposten</h2>
-    <ul class="posts" id="posts"></ul>
+    <aside class="side" id="panel" aria-labelledby="paneltitle">
+      <div class="sidehead"><h2 id="paneltitle">Ort</h2></div>
+      <div class="sidebody">
+        <div class="phase" id="ph-leer">
+          <p class="note" id="leernote"></p>
+          <p class="status" id="status" aria-live="polite"></p>
+        </div>
 
-    <button class="primary" id="print" type="button">Postenliste erzeugen</button>
-    <label class="check"><input type="checkbox" id="withmaps">Je Posten eine Handkarte anhängen (eine DIN-A4-Seite pro Posten)</label>
+        <div class="phase" id="ph-wahl">
+          <button class="btn primary block" id="go-estimate" type="button">Abschätzen</button>
+          <p class="hint">Rechenweg, Radius und Personal ausprobieren, mit Vorschau der Posten in der Karte.</p>
+          <button class="btn block" id="go-manual" type="button">Ohne Abschätzung planen</button>
+          <p class="hint">Mit dem Radius oben. Die Posten setzt du selbst oder lässt sie berechnen.</p>
+        </div>
 
-    <p class="note">Kartendaten: OpenStreetMap, über Geofabrik geladen und auf diesem Rechner gespeichert. Gezählt werden nur in OSM erfasste Wege. Trampelpfade, Grundstückszugänge und offene Flächen fehlen, daher vor Ort prüfen.</p>
-  </aside>
+        <div class="phase" id="ph-abschaetzen">
+          <div class="mode" role="group" aria-label="Rechenweg">
+            <button type="button" id="m-r" aria-pressed="true">Personal für Radius</button>
+            <button type="button" id="m-p" aria-pressed="false">Radius für Personal</button>
+          </div>
+          <div class="budget" id="budget">
+            <label for="avail">Verfügbare Einsatzkräfte</label>
+            <input type="number" id="avail" min="0" max="999" step="1" value="30">
+          </div>
+          <div class="radius">
+            <div class="radius-top"><label for="r" id="rlabel">Sperrradius</label><span class="rval"><span id="rv">300</span><small>m</small></span></div>
+            <input type="range" id="r" min="0" max="1000" step="10" value="300">
+            <div class="rmeta"><span id="umfang"></span><span id="flaeche"></span></div>
+          </div>
+          <div class="result" aria-live="polite">
+            <div><span class="big" id="nposts">0</span><span class="cap">Absperrposten<br><span id="ncross">0</span> gesperrte Wege</span></div>
+            <div class="people"><span class="big" id="npeople">0</span><span class="cap" id="pcap">Einsatzkräfte<br>gesamt</span></div>
+          </div>
+          <p class="reach" id="reach" aria-live="polite"></p>
+          <div class="row end"><button class="btn" data-opt type="button">Optionen</button><button class="btn primary" id="take" type="button">Radius übernehmen</button></div>
+          <button class="linkbtn" id="backplan" type="button">Zurück zur Planung, ohne etwas zu ändern</button>
+          <h3>Personalbedarf je Radius</h3>
+          <svg id="chart" class="chart" viewBox="0 0 356 130" role="img" aria-label="Personalbedarf in Abhängigkeit vom Radius"></svg>
+        </div>
+
+        <div class="phase" id="ph-planen">
+          <div class="ptools" role="toolbar" aria-label="Planung">
+            <button class="iconbtn" id="recalc" type="button" aria-label="Neu berechnen" title="Neu berechnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L15 9"/><path d="M14 6l1-3 1 3 3 1-3 1-1 3-1-3-3-1z"/><path d="M19.5 13.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5L17.5 15.5l1.5-.5z"/></svg></button>
+            <button class="iconbtn" data-opt type="button" aria-label="Optionen der Berechnung" title="Optionen der Berechnung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+            <span class="grow"></span>
+            <button class="iconbtn" id="undo" type="button" aria-label="Rückgängig" title="Rückgängig (⌘ Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+            <button class="iconbtn" id="redo" type="button" aria-label="Wiederholen" title="Wiederholen (⇧ ⌘ Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+          </div>
+          <div class="hintline" id="hintline" aria-live="polite"></div>
+          <h3>Absperrposten</h3>
+          <ul class="posts" id="posts"></ul>
+          <h3>Markierungen</h3>
+          <ul class="marks" id="marks"></ul>
+          <div class="markedit" id="markedit" hidden></div>
+        </div>
+      </div>
+      <div class="sidefoot" id="panelfoot"><button class="btn primary" id="print" type="button">Postenliste erzeugen …</button></div>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <span id="sum"></span>
+    <span id="flash" aria-live="polite"></span>
+    <span class="grow"></span>
+    <span id="datasrc"></span>
+    <span class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</span>
+  </footer>
 </div>
-<dialog id="regdlg" class="regdlg" aria-labelledby="regtitle">
-  <div class="dlghead"><h2 id="regtitle">Regionen</h2><button class="x" id="regclose" type="button" aria-label="Schließen">×</button></div>
-  <p class="dlgnote">Die Kartendaten einer Region kommen einmal von Geofabrik (Karlsruhe) und liegen danach auf diesem Rechner. Beim Planen geht kein Ort nach außen; nur Laden und Aktualisieren brauchen das Internet.</p>
-  <ul class="reglist" id="reglist"></ul>
-  <div class="regprog" id="regprog" hidden><div class="bar"><i></i></div><span></span></div>
+
+<dialog id="welcome" class="dlg welcome" aria-labelledby="wtitle">
+  <img class="wlogo" src="assets/icon/icon.svg" alt="" width="108" height="108">
+  <h2 id="wtitle">Willkommen bei der Absperrplanung</h2>
+  <p class="wlead">Die App plant Absperrungen um einen Einsatzort: wo Wege hineinführen, wie viele Posten und Kräfte nötig sind, und druckt Postenliste, Handkarten und Lageübersicht.</p>
+  <ol class="wsteps">
+    <li><b>Kartendaten laden.</b> Einmal die Region der Gegend, etwa einen Regierungsbezirk. Sie kommt von Geofabrik und bleibt auf diesem Rechner.</li>
+    <li><b>Ort wählen.</b> Adresse oder Koordinaten oben suchen oder einen Punkt auf der Karte setzen.</li>
+    <li><b>Abschätzen, planen, drucken.</b> Posten berechnen lassen, von Hand anpassen, Markierungen einzeichnen.</li>
+  </ol>
+  <p class="wnote">Die App arbeitet danach ohne Internet. Kein Einsatzort verlässt den Rechner.</p>
+  <button class="btn primary lg" id="welcomego" type="button">Region auswählen</button>
+</dialog>
+
+<dialog id="zdlg" class="dlg zdlg" aria-labelledby="ztitle">
+  <div class="dlghead"><h2 id="ztitle">Taktisches Zeichen</h2><button class="x" id="zclose" type="button" aria-label="Schließen">×</button></div>
+  <div class="zfilter"><div class="pill zsearch"><svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="zq" type="search" placeholder="Suchen, z. B. Zugtrupp, Hubschrauber, Sperre" aria-label="Zeichen suchen"></div><select id="zgroup" aria-label="Zu Gruppe springen"></select></div>
+  <div class="zlist" id="zlist"></div>
+  <p class="dlgfoot">Taktische Zeichen von Jonas Köritz und Mitwirkenden (jonas-koeritz/Taktische-Zeichen), gemeinfrei (CC0 1.0).</p>
+</dialog>
+
+<dialog id="printdlg" class="dlg printdlg" aria-labelledby="printtitle">
+  <div class="dlghead"><h2 id="printtitle">Postenliste erzeugen</h2><button class="x" id="printclose" type="button" aria-label="Schließen">×</button></div>
+  <label class="opt"><input type="checkbox" id="withmaps"><span>Handkarten<small>Je Posten eine Seite DIN A4 mit Karte</small></span></label>
+  <label class="opt"><input type="checkbox" id="bw"><span>Für Schwarzweiß-Druck optimieren<small>Karte, Markierungen und Zeichen in Graustufen</small></span></label>
+  <p class="warnbox" id="printwarn" hidden></p>
+  <div class="dlgacts"><button class="btn" id="printcancel" type="button">Abbrechen</button><button class="btn primary" id="printgo" type="button">Erzeugen</button></div>
+</dialog>
+
+<dialog id="optdlg" class="dlg optdlg" aria-labelledby="opttitle">
+  <div class="dlghead"><h2 id="opttitle">Optionen der Berechnung</h2><button class="x" id="optclose" type="button" aria-label="Schließen">×</button></div>
+  <h3>Wegearten und Besetzung je Posten</h3>
+  <table>
+    <thead><tr><th>Wegeart</th><th class="n">Posten</th><th class="n">Kräfte</th></tr></thead>
+    <tbody id="cats"></tbody>
+  </table>
+  <h3>Berechnung</h3>
+  <div class="settings">
+    <label for="tol">Verschiebung der Posten bis (m)</label><input type="number" id="tol" min="0" max="100" step="5" value="25">
+    <span class="hint">Posten dürfen so weit nach innen oder außen von der Kreislinie abweichen, wenn dadurch weniger Kräfte gebraucht werden, etwa weil eine Stichstraße dann ganz innen oder außen liegt.</span>
+    <label for="merge">Nahe Posten zusammenfassen bis (m)</label><input type="number" id="merge" min="0" max="50" step="1" value="5">
+    <label for="minper">Mindestens Kräfte je Posten</label><input type="number" id="minper" min="0" max="10" step="1" value="2">
+    <label for="bt" class="inl"><input type="checkbox" id="bt">Brücken und Tunnel nicht zählen<button type="button" class="help" id="bthelp" aria-expanded="false" aria-controls="bttext">?</button></label><span></span>
+    <p class="helptext" id="bttext">Wegabschnitte, die in OpenStreetMap als Brücke oder Tunnel erfasst sind, werden ignoriert. Das ist sinnvoll, wenn eine Straße über oder unter dem Gebiet hindurchführt, ohne eine Verbindung hinein zu haben, etwa eine Autobahnbrücke oder ein Bahntunnel. Falsch ist es, wenn die Brücke selbst der Zugang ist, zum Beispiel eine Fußgängerbrücke, die im Gebiet endet: Dieser Zugang würde dann fehlen.</p>
+  </div>
+  <p class="note">Gezählt werden nur in OSM erfasste Wege. Trampelpfade, Grundstückszugänge und offene Flächen fehlen, daher vor Ort prüfen.</p>
+</dialog>
+
+<dialog id="regdlg" class="dlg regdlg" aria-labelledby="regtitle">
+  <div class="dlghead"><h2 id="regtitle">Regionen</h2><div class="dlghead-r"><button class="btn sm" id="regupdall" type="button">Alle aktualisieren</button><button class="x" id="regclose" type="button" aria-label="Schließen">×</button></div></div>
+  <div class="regfilter"><div class="pill"><svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input id="regq" type="search" placeholder="Region suchen, z. B. Köln, Bayern, Limburg" aria-label="Region suchen"></div></div>
+  <div class="regcols" id="regcols"></div>
   <p class="regmsg" id="regmsg" aria-live="polite"></p>
-  <h3>Region hinzufügen</h3>
-  <input id="regq" type="search" placeholder="Region suchen, z. B. Köln, Nordrhein-Westfalen, Limburg" aria-label="Region suchen">
-  <nav class="crumbs" id="regcrumbs" aria-label="Ebene"></nav>
-  <ul class="catalog" id="regcat"></ul>
-  <div class="regpick" id="regpick" hidden></div>
-  <button class="btn" id="regimport" type="button" hidden>Auszug aus Datei übernehmen (nur in der Entwicklung)</button>
+  <p class="dlgfoot">Kartendaten von Geofabrik (Karlsruhe), © OpenStreetMap-Mitwirkende, ODbL. Nur Laden und Aktualisieren brauchen das Internet; beim Planen geht kein Ort nach außen.<button class="linkbtn inl" id="regimport" type="button" hidden>Auszug aus Datei übernehmen (nur in der Entwicklung)</button></p>
 </dialog>
 <script type="module" src="src/main.js"></script>
 </body>

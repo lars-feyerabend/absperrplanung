@@ -17,7 +17,10 @@ electron/regions.mjs    Regionen: Geofabrik-Verzeichnis, Laden, Aktualisieren, L
 electron/worker.mjs     Hintergrundprozess für osmium und den Aufbau
 tools/region-build.mjs  baut das Regionspaket (Zellen, Übersicht, Suchindex) aus einem Auszug
 index.html, styles.css  Oberfläche (eine Seite, ES-Module ohne Build)
-src/main.js             Oberfläche, Karte, Bedienung, Start ohne Ort
+src/main.js             Oberfläche, Modi, Karte, Werkzeuge, Datei, Druckstart (ADR-0007)
+src/ui/                 Seitenbereich, Dialog „Optionen“, Markierungen im Seitenbereich
+src/planung.js          Planungszustand, Rückgängig, Dateiformat
+src/marks.js            Markierungen und Messen; src/palette.js Farben mit Graustufen-Ersatz; src/grid.js UTMREF-Gitter
 src/regions-ui.js       Dialog „Regionen“
 src/region.js           Daten um einen Mittelpunkt aus den Zellen; src/regionformat.js Zeilenformat
 src/search.js           Offline-Suche; src/coverage.js Abdeckung durch die Regionsumrisse
@@ -26,12 +29,13 @@ src/plan.js             Wegenetz, Minimalschnitt (Dinic), Postenbildung
 src/describe.js         Ortsbeschreibung je Posten
 src/coords.js           Google-Maps-Format, UTMREF hin und zurück, Erkennen von Koordinaten
 src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersichtsebene)
-src/print.js            Druckansicht mit Postenliste und Handkarten
-fonts/                  Barlow und Barlow Condensed, lokal (SIL OFL 1.1)
+src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
+tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
+fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory dieses Projekts (siehe unten)
-LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Barlow, Electron, OSM-Daten
+LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften, Zeichen, Electron, OSM-Daten
 ```
 ## Befehle
 
@@ -46,12 +50,12 @@ npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 ## Regeln
 
 - **Einzige Abhängigkeit ist Electron** (ADR-0005), nur für die Entwicklung; die Oberfläche bleibt ES-Module ohne Build. Jede weitere Abhängigkeit nur nach ausdrücklicher Entscheidung.
-- 🔴 **Kein Ort nach außen** (ADR-0005, ADR-0006): Die Oberfläche hat keinen Netzzugang (Protokoll `app://`, Content-Security-Policy, Netzsperre im Hauptprozess). Nur `electron/regions.mjs` spricht mit dem Netz, und nur mit `download.geofabrik.de`. Kein Mittelpunkt wird gespeichert. Nach jeder Änderung an Netz oder Speicherung `npm run test:app` laufen lassen.
+- 🔴 **Kein Ort nach außen** (ADR-0005, ADR-0006): Die Oberfläche hat keinen Netzzugang (Protokoll `app://`, Content-Security-Policy, Netzsperre im Hauptprozess). Nur `electron/regions.mjs` spricht mit dem Netz, und nur mit `download.geofabrik.de` und, wenn Geofabrik große Auszüge dorthin weiterleitet, mit dessen Spiegel `ftp.gwdg.de` (nur Ziel einer Weiterleitung, nur unterhalb von `/pub/misc/openstreetmap/download.geofabrik.de/`; ADR-0003, Nachtrag 29.11.2026). Kein Mittelpunkt wird gespeichert. Nach jeder Änderung an Netz oder Speicherung `npm run test:app` laufen lassen.
 - **Electron und lsof scheitern in der Sandbox von Claude Code** (Mach-Ports, fremde Prozesse); die App und `test/app.mjs` laufen nur außerhalb. Vor einem neuen Lauf prüfen, dass keine alte Test-Instanz mehr auf Port 9335 hängt.
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten dürfen nie still als vollständig gelten: Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht (ADR-0006). Jede Änderung am Paketformat muss den Abgleich mit den Daten vom 15.11.2026 bestehen (`REGION_DIR=… npm test`).
 - 🔴 **Nur Dienste aus der EU oder Großbritannien, vorzugsweise Deutschland** (Maintainer, 15.11.2026, um Großbritannien erweitert am 29.11.2026, ADR-0003): Betreiber und Server in der EU oder in Großbritannien. Bezüge zu anderen Ländern sind tabu, auch für Schriften, Bibliotheken von CDNs und Links. Auslieferung über ein Netz eines US-Anbieters (etwa Fastly) ist noch nicht entschieden, also nicht verwenden. Jeder Dienst steht mit Betreiber und Serverstandort im README unter „Externe Dienste“; ein neuer kommt erst nach Prüfung (IP-Adresse, RIPE-Datenbank, Impressum) hinzu.
 - **Geofabrik schonen:** Auszüge nur auf Anlass laden; zum Testen den vorhandenen Auszug übernehmen („Auszug aus Datei übernehmen“, `REGION_PBF`) statt neu herunterzuladen.
-- **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`) und die Schrift Barlow, weil sie im THW-Kontext benutzt wird. Ein neutrales Grundgerüst gilt hier nicht.
+- **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`), weil sie im THW-Kontext benutzt wird. Schriften seit 29.11.2026 (Maintainer): Inter für die Oberfläche, IBM Plex Mono für Zahlen, Koordinaten und Postennummern. Posten einheitlich Orange (`--post`), freie Posten grau; das Overlay „Gesperrter Bereich“ grün und rot. Das App-Icon zeigt den Zahnkranz aus dem THW-Logo (ohne Buchstaben, Innenkante geglättet) hinter einer flachen rot-weißen Bake, die ihn seitlich ganz verdeckt, im macOS-Raster (Squircle 824 von 1024). Die Rechte am Zahnkranz liegen beim THW; der Maintainer nutzt ihn ohne Erlaubnis und trägt das Risiko bewusst (29.11.2026, THIRD-PARTY-NOTICES.md). In der Kopfleiste steht nur die Wortmarke, ohne Logo (Maintainer). Quelle: `assets/icon/icon.svg`, PNG daraus gerendert. Ein neutrales Grundgerüst gilt hier nicht.
 - **Keine CSS-Klassen**, die Werbeblocker ausblenden: `ad`, `banner`, `promo`, `teaser`, `popup`, `social`, `share`, `cookie`, `widget` und ähnliche, auch nicht als Präfix.
 - **Deployment** fasst Claude erst nach Rückfrage an (Maintainer, 15.11.2026: „darum kümmern wir uns später“).
 
