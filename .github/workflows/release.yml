@@ -1,0 +1,118 @@
+# Baut osmium und die App für Windows x64, macOS (Apple Silicon) und Linux x64 (ADR-0005, Nachtrag Build und Release).
+# Ein Tag v* veröffentlicht das Release direkt (Maintainer, 29.11.2026). „Run workflow“ und Pull Requests, die den Bau ändern,
+# sind Probeläufe: Sie bauen alles und legen die Dateien als Artefakte ab, veröffentlichen aber nichts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  # Probelauf ohne Release, wenn ein Pull Request den Bau ändert (workflow_dispatch geht erst, wenn die Datei in main liegt)
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'tools/build-osmium.sh', 'package.json', 'package-lock.json']
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_TAG: '2026.10.16' # feste Fassung der vcpkg-Pakete, damit osmium reproduzierbar gebaut wird
+
+jobs:
+  osmium:
+    name: osmium ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, platform: win32-x64 }
+          - { os: macos-15, platform: darwin-arm64 }
+          - { os: ubuntu-22.04, platform: linux-x64 } # ältere glibc, damit osmium auch auf älteren Systemen läuft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: vendor
+          key: osmium-${{ matrix.platform }}-${{ env.VCPKG_TAG }}-${{ hashFiles('tools/build-osmium.sh') }}
+      - name: vcpkg holen
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch "$VCPKG_TAG" https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c "$RUNNER_TEMP\\vcpkg\\bootstrap-vcpkg.bat" -disableMetrics; else "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics; fi
+      - name: osmium bauen
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: VCPKG_ROOT="$RUNNER_TEMP/vcpkg" tools/build-osmium.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: osmium-${{ matrix.platform }}
+          path: vendor
+          if-no-files-found: error
+
+  app:
+    name: App ${{ matrix.platform }}
+    needs: osmium
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, platform: win32-x64 }
+          - { os: macos-15, platform: darwin-arm64 }
+          - { os: ubuntu-22.04, platform: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Version zum Tag prüfen
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME passt nicht zur Version $v in package.json"; exit 1; fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: osmium-${{ matrix.platform }}
+          path: vendor
+      - name: App paketieren
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false' # keine Signatur mit einem Zertifikat; macOS bekommt die Ad-hoc-Signatur aus package.json
+        run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ matrix.platform }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Release veröffentlichen
+    needs: app
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: app-*
+          path: out
+          merge-multiple: true
+      - name: Prüfsummen
+        working-directory: out
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Absperrplanung ${GITHUB_REF_NAME#v}" --generate-notes

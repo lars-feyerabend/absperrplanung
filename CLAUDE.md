@@ -31,6 +31,8 @@ src/coords.js           Google-Maps-Format, UTMREF hin und zurück, Erkennen von
 src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersichtsebene)
 src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
 tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
+tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vendor/ (vcpkg, ADR-0005 Nachtrag Build)
+.github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
 fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
@@ -57,7 +59,7 @@ npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 - **Geofabrik schonen:** Auszüge nur auf Anlass laden; zum Testen den vorhandenen Auszug übernehmen („Auszug aus Datei übernehmen“, `REGION_PBF`) statt neu herunterzuladen.
 - **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`), weil sie im THW-Kontext benutzt wird. Schriften seit 29.11.2026 (Maintainer): Inter für die Oberfläche, IBM Plex Mono für Zahlen, Koordinaten und Postennummern. Posten einheitlich Orange (`--post`), freie Posten grau; das Overlay „Gesperrter Bereich“ grün und rot. Das App-Icon zeigt den Zahnkranz aus dem THW-Logo (ohne Buchstaben, Innenkante geglättet) hinter einer flachen rot-weißen Bake, die ihn seitlich ganz verdeckt, im macOS-Raster (Squircle 824 von 1024). Die Rechte am Zahnkranz liegen beim THW; der Maintainer nutzt ihn ohne Erlaubnis und trägt das Risiko bewusst (29.11.2026, THIRD-PARTY-NOTICES.md). In der Kopfleiste steht nur die Wortmarke, ohne Logo (Maintainer). Quelle: `assets/icon/icon.svg`, PNG daraus gerendert. Ein neutrales Grundgerüst gilt hier nicht.
 - **Keine CSS-Klassen**, die Werbeblocker ausblenden: `ad`, `banner`, `promo`, `teaser`, `popup`, `social`, `share`, `cookie`, `widget` und ähnliche, auch nicht als Präfix.
-- **Deployment** fasst Claude erst nach Rückfrage an (Maintainer, 15.11.2026: „darum kümmern wir uns später“).
+- **Deployment** fasst Claude erst nach Rückfrage an (Maintainer, 15.11.2026). Seit 29.11.2026 eingerichtet (ADR-0005, Nachtrag Build und Release). 🔴 Ein Tag `v*` veröffentlicht sofort ein Release: Tags setzt und pusht Claude nur auf ausdrückliches Go des Maintainers für genau diese Version.
 
 ## Arbeitsweise mit dem Maintainer
 

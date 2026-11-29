@@ -6,11 +6,16 @@ Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege 
 
 ## Die App benutzen
 
-1. **Herunterladen:** Die fertigen Builds für macOS, Windows und Linux erscheinen unter „Releases“ im Repository. ⚠️ Stand 29.11.2026 gibt es noch keinen Release; bis dahin bitte selbst bauen (unten).
+1. **Herunterladen:** Unter „Releases“ im Repository liegt je Version:
+   - **Windows (x64):** `Absperrplanung-<Version>-win-x64.exe`, ein Installer, der ohne Adminrechte in den Benutzerordner installiert und Verknüpfungen im Startmenü und auf dem Desktop anlegt.
+   - **macOS (Apple Silicon):** `Absperrplanung-<Version>-mac-arm64.dmg`; die App aus dem Fenster in den Ordner „Programme“ ziehen.
+   - **Linux (x64):** `Absperrplanung-<Version>-linux-x86_64.AppImage`, ohne Installation lauffähig.
+   - `SHA256SUMS.txt` mit den Prüfsummen der Dateien.
+   osmium ist in jedem Build enthalten; es muss nichts zusätzlich installiert werden. Die App hat keine automatische Aktualisierung: Eine neue Version lädt man von Hand.
 2. **Erster Start:** Die Builds sind nicht signiert (ADR-0005, Entscheidung 8). Das Betriebssystem fragt deshalb beim ersten Start nach:
    - **macOS:** Die App lässt sich zunächst nicht öffnen. In den Systemeinstellungen unter „Datenschutz & Sicherheit“ erscheint ein Hinweis auf die Absperrplanung; dort „Trotzdem öffnen“ wählen und bestätigen.
-   - **Windows:** Es erscheint „Der Computer wurde durch Windows geschützt“. Auf „Weitere Informationen“ klicken, dann auf „Trotzdem ausführen“.
-   - **Linux:** Die Datei ausführbar machen und starten.
+   - **Windows:** Beim Start des Installers erscheint „Der Computer wurde durch Windows geschützt“. Auf „Weitere Informationen“ klicken, dann auf „Trotzdem ausführen“. Adminrechte braucht die Installation nicht.
+   - **Linux:** Die Datei ausführbar machen (`chmod +x Absperrplanung-*.AppImage`) und starten. Manche Systeme brauchen dafür das Paket `libfuse2`.
    Bilder dieser Schritte kommen mit dem ersten Release dazu.
 3. **Region laden:** Beim ersten Start bittet die App, eine Region zu laden. Der Dialog „Regionen“ zeigt die Regionen in Spalten wie der Finder, jeweils mit der Größe des Downloads. Eine Region wählen, etwa Deutschland › Nordrhein-Westfalen › Regierungsbezirk Köln, und rechts „Herunterladen“ drücken. Die App lädt den Auszug von Geofabrik (Köln: 226 MB) und bereitet ihn auf (etwa eine Minute). Auf dem Rechner bleiben dafür rund 350 MB je Regierungsbezirk.
 4. **Ort wählen:** Adresse, Ort oder Koordinaten oben suchen oder in der Übersichtskarte einen Punkt setzen. Koordinaten gehen als Dezimalgrad wie bei Google Maps („50.757389, 6.159270“) oder als UTMREF („32U LB 12345 67890“). Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht und nennt die Region, die fehlt (ADR-0006).
@@ -56,6 +61,25 @@ Ein Regionspaket lässt sich auch ohne App bauen:
 ```bash
 npm run region -- --pbf koeln-regbez-latest.osm.pbf --out paket-koeln
 ```
+
+### Paketieren und Release erstellen
+
+Ein Paket für die eigene Plattform entsteht in zwei Schritten (ADR-0005, Nachtrag Build und Release):
+
+```bash
+VCPKG_ROOT=~/vcpkg tools/build-osmium.sh   # osmium statisch gebaut nach vendor/osmium/<plattform>-<arch>/
+npm run dist                               # electron-builder, Ergebnis in dist/
+```
+
+`tools/build-osmium.sh` baut osmium-tool v1.19.1 mit festen Versionen von libosmium und protozero; Boost, bzip2, expat, lz4, zlib und nlohmann-json kommen über vcpkg und werden statisch gelinkt. Das Skript prüft, dass die Datei nur an Systembibliotheken hängt, und legt die Lizenztexte nach `vendor/licenses/`. vcpkg holt man mit `git clone https://github.com/microsoft/vcpkg ~/vcpkg && ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics`.
+
+Die Releases baut GitHub Actions (`.github/workflows/release.yml`) für Windows x64, macOS Apple Silicon und Linux x64. Ablauf für eine neue Version:
+
+1. Version in `package.json` setzen (etwa `0.3.0`), committen und nach `main` bringen.
+2. Tag setzen und pushen: `git tag v0.3.0` und `git push origin v0.3.0`. Der Tag muss zur Version passen, sonst bricht der Lauf ab.
+3. Der Lauf baut alle drei Plattformen und veröffentlicht das Release mit Prüfsummen direkt. „Run workflow“ in GitHub ist ein Probelauf ohne Release; die Dateien liegen dann als Artefakte am Lauf.
+
+macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0005, Entscheidung 8). Ein lokal gebautes DMG kann mit einem Entwicklerzertifikat aus dem eigenen Schlüsselbund signiert sein; zum Weitergeben gelten nur die Builds aus GitHub Actions.
 
 ### Tests
 
