@@ -16,8 +16,9 @@
       <div class="menupop" id="menu" role="menu" hidden>
         <button role="menuitem" id="regbtn" type="button">Regionen</button>
         <hr>
-        <button role="menuitem" id="openbtn" type="button" disabled title="Noch nicht verfügbar">Planung öffnen …</button>
-        <button role="menuitem" id="savebtn" type="button" disabled title="Noch nicht verfügbar">Planung speichern …</button>
+        <button role="menuitem" id="openbtn" type="button">Planung öffnen …<kbd>⌘ O</kbd></button>
+        <button role="menuitem" id="savebtn" type="button">Planung speichern<kbd>⌘ S</kbd></button>
+        <button role="menuitem" id="saveasbtn" type="button">Planung speichern unter …<kbd>⇧ ⌘ S</kbd></button>
       </div>
     </div>
     <h1>Absperrplanung</h1>
@@ -132,6 +133,7 @@
 
   <footer class="statusbar">
     <span id="sum"></span>
+    <span id="flash" aria-live="polite"></span>
     <span class="grow"></span>
     <span id="datasrc"></span>
     <span class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende, ODbL</span>

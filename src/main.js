@@ -1,5 +1,5 @@
 import { CATS, buildNetwork, plan, total, seal, postAt, numberPosts, toPlanPosts, fromPlanPosts } from './plan.js';
-import { createHistory, newId } from './planung.js';
+import { createHistory, newId, serialize, parse } from './planung.js';
 import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVertex, MIN_PTS, fmtLen, measureLength } from './marks.js';
 import { gridLines } from './grid.js';
 import { renderMarkList, renderMarkEditor } from './ui/markierungen.js';
@@ -36,7 +36,8 @@ const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 let ui = 'leer', searching = false, folded = false;
 // Die Planung selbst. basis hält die Einstellungen fest, mit denen die Posten berechnet wurden; weichen die
 // aktuellen davon ab, meldet die Hinweiszeile das. edited wird gesetzt, sobald Posten von Hand geändert sind.
-const pl = { radius: 300, posts: [], marks: [], basis: null, planned: false, edited: false };
+const pl = { radius: 300, posts: [], marks: [], basis: null, planned: false, edited: false, dirty: false };
+let fileName = null; // Name der geöffneten oder gespeicherten Datei, nur solange die App läuft
 const settingsKey = () => JSON.stringify({ ...opts(), cats: CATS.map((c) => [c.id, c.on, c.per]), r: pl.radius });
 const stale = () => !!pl.basis && pl.posts.length > 0 && pl.basis !== settingsKey();
 const shown = () => (ui === 'planen' ? pl.posts : ui === 'abschaetzen' ? st.preview : []);
@@ -63,6 +64,7 @@ function decorate(posts, origin) {
   posts.forEach((p) => {
     const ll = st.data.proj.toLL(p.x, p.y); p.lat = ll[0]; p.lon = ll[1];
     p.desc = p.members.length ? st.describe(p) : freeDesc(p);
+    if (p.lost) p.desc = { ...p.desc, kinds: p.desc.kinds + ', passt nicht mehr zu den Kartendaten' };
     if (origin) p.origin = origin;
     if (!p.id) p.id = newId('p');
   });
@@ -74,7 +76,7 @@ function freeDesc(p) {
   for (const a of st.data.addr) { const d = Math.hypot(a.x - p.x, a.y - p.y); if (d < bd && a.street) { bd = d; best = a; } }
   return { text: best ? `Bei ${best.street} ${best.hn}` : `Freier Punkt, UTMREF ${toUTMREF(p.lat, p.lon, 4)}`, kinds: 'freier Posten, sperrt keinen Weg', shift: '' };
 }
-function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, planned: false, edited: false }); }
+function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, planned: false, edited: false }); setDirty(false); }
 
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
@@ -99,8 +101,8 @@ function coverageError(missing) {
 }
 /** Ein neuer Ort beginnt eine neue Planung; vorhandene Posten oder Markierungen gehen nur nach Rückfrage verloren. */
 function newCenter(lat, lon, label, sub, o) {
-  if ((pl.posts.length || pl.marks.length) && !confirm('Ein neuer Ort beginnt eine neue Planung. Die bisherigen Posten und Markierungen gehen dabei verloren. Fortfahren?')) return;
-  resetPlan(); hist.clear(); searching = false; $('q').blur();
+  if (pl.dirty && (pl.posts.length || pl.marks.length) && !confirm('Die Planung hat ungespeicherte Änderungen. Ein neuer Ort beginnt eine neue Planung, und die Änderungen gehen dabei verloren. Fortfahren?')) return;
+  resetPlan(); hist.clear(); searching = false; $('q').blur(); st.pendingPlan = null; fileName = null; API?.newPlan(); updateTitle();
   setCenter(lat, lon, label, sub, o);
 }
 /** Setzt den Mittelpunkt und lädt die Kartendaten darum aus den Regionspaketen. */
@@ -118,13 +120,13 @@ async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
     if (!cov.covered) { L.className = 'loading'; st.loading = false; coverageError(cov.missing); renderSide(); draw(); return; }
     const packs = await API.cells(cellsAround(lat, lon));
     if (seq !== st.loadSeq) return;
-    const names = regionNames(packs.map((p) => p.id));
+    const names = regionNames(packs.map((p) => p.id)); st.regionsUsed = packs.map((p) => p.id);
     const data = await loadAreaFromRegions(lat, lon, packs.map((p) => async (k) => p.texts[k] || null), { regions: names });
     if (seq !== st.loadSeq) return;
     st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net); st.loading = false;
     if (reverse) { const a = nearestAddress(data); center.sub = a ? `bei ${a}` : toGoogle(lat, lon); $('csub').textContent = center.sub; }
     showSource(names);
-    setPhase(pl.planned ? 'planen' : 'wahl'); fit();
+    if (st.pendingPlan) applyPending(); else { setPhase(pl.planned ? 'planen' : 'wahl'); fit(); }
     L.className = 'loading';
   } catch (e) {
     if (seq !== st.loadSeq) return;
@@ -231,6 +233,8 @@ function recalc() {
 function planHints() {
   const h = [], sl = st.seal;
   if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
+  const lost = pl.posts.filter((p) => p.lost).length;
+  if (lost) h.push({ text: `${fmt(lost)} ${lost === 1 ? 'Posten passt' : 'Posten passen'} nicht mehr zu den Kartendaten, die seit dem Speichern aktualisiert wurden, und ${lost === 1 ? 'sperrt' : 'sperren'} nicht mehr alles. Bitte prüfen und neu setzen.`, warn: true });
   if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
   if (sl?.unchecked) h.push({ text: 'Die Linie liegt zu nah am Rand der geladenen Daten. Ob sie dicht ist, lässt sich nicht prüfen.', warn: true });
   else if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
@@ -450,7 +454,8 @@ document.addEventListener('keydown', (e) => {
   // Tasten der Karte nur, wenn kein sichtbares Eingabefeld den Fokus hat und kein Dialog offen ist
   const ae = document.activeElement, typing = (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.offsetParent !== null) || document.querySelector('dialog[open]');
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-  if (mod && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey ? redo : undo)(); return; }
+  // In der App kommen ⌘ Z und ⇧ ⌘ Z über das Menü „Bearbeiten“ (siehe onMenu); hier nur Strg Y und der Weg ohne App
+  if (mod && !typing && (k === 'y' || (k === 'z' && !API))) { e.preventDefault(); (k === 'y' || e.shiftKey ? redo : undo)(); return; }
   if (draft && !typing && e.key === 'Enter') { e.preventDefault(); finishDraft(); return; }
   if (measure && !measure.done && !typing && e.key === 'Enter') { e.preventDefault(); finishMeasure(); return; }
   if (measure && !measure.done && !typing && e.key === 'Backspace') { e.preventDefault(); measure.P.pop(); if (!measure.P.length) measure = null; updateMeasure(); return; }
@@ -475,11 +480,12 @@ const DRAW = new Set(['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text', 
 const hist = createHistory();
 function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, marks: pl.marks, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
 function restore(sn) {
+  setDirty(true);
   Object.assign(pl, { radius: sn.radius, basis: sn.basis, edited: sn.edited, marks: sn.marks || [] }); st.msel = -1; draft = null;
   pl.posts = numberPosts(decorate(fromPlanPosts(sn.posts, st.net, st.data.proj, { minPer: S.minPer, R: sn.radius })));
   st.sel = -1; hideInfo(); checkSeal(); renderSide(); draw();
 }
-function record(sn = snapshot()) { hist.record(sn); }
+function record(sn = snapshot()) { hist.record(sn); setDirty(true); }
 function undo() { if (ui !== 'planen') return; const sn = hist.undo(snapshot()); if (sn) restore(sn); }
 function redo() { if (ui !== 'planen') return; const sn = hist.redo(snapshot()); if (sn) restore(sn); }
 /** Nach jeder Änderung von Hand: neu nummerieren (im Uhrzeigersinn ab Norden), Lücken prüfen, Auswahl halten. */
@@ -553,18 +559,18 @@ const options = initOptions({ S, save, onChange: settingsChanged });
 /** Einstellungen geändert: im Abschätzen live rechnen, in der Planung nur prüfen und melden (ADR-0007). */
 function settingsChanged() {
   if (ui === 'abschaetzen') compute();
-  else if (ui === 'planen') { checkSeal(); renderSide(); draw(); }
+  else if (ui === 'planen') { setDirty(true); checkSeal(); renderSide(); draw(); }
 }
 $('go-estimate').onclick = () => { setPhase('abschaetzen'); compute(true); fit(); };
 $('go-manual').onclick = () => {
-  Object.assign(pl, { radius: clamp(S.r, 10, 1000), posts: [], basis: null, planned: true, edited: false });
+  Object.assign(pl, { radius: clamp(S.r, 10, 1000), posts: [], basis: null, planned: true, edited: false }); setDirty(true);
   setPhase('planen'); fit();
 };
 $('take').onclick = () => {
   if (pl.edited && !confirm('„Radius übernehmen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
   if (pl.planned) record();
   pl.radius = S.r; pl.posts = st.preview.map((p) => ({ ...p, origin: 'berechnet', id: newId('p') }));
-  pl.basis = settingsKey(); pl.planned = true; pl.edited = false;
+  pl.basis = settingsKey(); pl.planned = true; pl.edited = false; setDirty(true);
   setPhase('planen');
 };
 $('backplan').onclick = () => { setPhase('planen'); autoFit(); };
@@ -575,7 +581,7 @@ $('recalc').onclick = recalc;
 $('ortr').addEventListener('input', () => {
   const v = parseInt($('ortr').value, 10); if (isNaN(v) || v < 10) return;
   const r = clamp(v, 10, 1000);
-  if (ui === 'planen') { pl.radius = r; checkSeal(); renderSide(); draw(); return; }
+  if (ui === 'planen') { pl.radius = r; setDirty(true); checkSeal(); renderSide(); draw(); return; }
   S.r = r; rIn.value = r; save();
   if (ui === 'abschaetzen') compute(false); else draw();
 });
@@ -761,6 +767,60 @@ mq.addEventListener?.('change', onScheme);
 window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(wrap);
 
+// ---------- Planung öffnen und speichern (ADR-0006, Nachtrag; ADR-0007) ----------
+// Nur als Datei auf ausdrücklichen Wunsch; die App selbst behält nichts. Gespeichert werden Mittelpunkt, Radius,
+// Posten mit dem, was sie sperren, Markierungen, die Einstellungen der Berechnung und der Datenstand.
+function setDirty(v) { pl.dirty = !!v; API?.setDirty(pl.dirty); updateTitle(); }
+function updateTitle() { document.title = center ? `${pl.dirty ? '• ' : ''}${fileName || 'Neue Planung'} – Absperrplanung` : 'Absperrplanung'; }
+let flashTimer = 0;
+function flash(text) { $('flash').textContent = text; clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').textContent = ''; }, 4000); }
+async function savePlanUI(as) {
+  if (!API || ui !== 'planen' || !st.net) { flash('Gespeichert wird eine Planung; dafür zuerst einen Ort wählen und planen.'); return; }
+  const regs = regionsUI.regions().filter((r) => (st.regionsUsed || []).includes(r.id)).map((r) => ({ region: r.name, stand: r.timestamp || null }));
+  const text = serialize({ center, radius: pl.radius, phase: 'planen', posts: toPlanPosts(pl.posts, st.net, st.data.proj), marks: pl.marks },
+    { tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt, cats: CATS.map((c) => ({ id: c.id, on: c.on, per: c.per })) }, regs);
+  try { const r = await API.savePlan(text, as); if (!r) return; fileName = r.name; setDirty(false); flash(`Gespeichert als „${r.name}“`); }
+  catch (e) { alert('Die Planung ließ sich nicht speichern: ' + String(e.message || e)); }
+}
+async function openPlanUI() {
+  if (!API) return;
+  if (pl.dirty && (pl.posts.length || pl.marks.length) && !confirm('Die Planung hat ungespeicherte Änderungen. Verwerfen und eine andere öffnen?')) return;
+  let r, parsed;
+  try { r = await API.openPlan(); if (!r) return; parsed = parse(r.text); } catch (e) { alert(String(e.message || e)); return; }
+  if (!parsed.plan.center) { alert('Die Planung enthält keinen Mittelpunkt.'); return; }
+  const s = parsed.settings;
+  if (s) { // die Planung bringt ihre Einstellungen mit, damit „Neu berechnen“ dasselbe ergibt
+    for (const k of ['tol', 'merge', 'minPer']) if (Number.isFinite(s[k])) S[k] = s[k];
+    S.bt = !!s.bt; (s.cats || []).forEach((c) => { const cat = CATS.find((x) => x.id === c.id); if (cat) { cat.on = !!c.on; cat.per = +c.per || 0; } });
+    save(); options.sync();
+  }
+  resetPlan(); hist.clear(); searching = false; fileName = r.name;
+  st.pendingPlan = parsed.plan;
+  const c = parsed.plan.center;
+  setCenter(c.lat, c.lon, c.label, c.sub);
+}
+/** Setzt eine geöffnete Planung ein, sobald die Kartendaten um ihren Mittelpunkt geladen sind. */
+function applyPending() {
+  const P = st.pendingPlan; st.pendingPlan = null;
+  pl.radius = P.radius; pl.marks = P.marks;
+  pl.posts = numberPosts(decorate(fromPlanPosts(P.posts, st.net, st.data.proj, { minPer: S.minPer, R: P.radius })));
+  Object.assign(pl, { planned: true, edited: pl.posts.some((p) => p.origin === 'hand'), basis: null });
+  hist.clear(); setDirty(false); setPhase('planen'); fit();
+  const lost = pl.posts.filter((p) => p.lost).length;
+  flash(`„${fileName}“ geöffnet${lost ? `, ${lost} Posten passen nicht mehr zu den Kartendaten` : ''}`);
+}
+$('openbtn').onclick = () => { setMenu(false); openPlanUI(); };
+$('savebtn').onclick = () => { setMenu(false); savePlanUI(false); };
+$('saveasbtn').onclick = () => { setMenu(false); savePlanUI(true); };
+const editable = () => { const a = document.activeElement; return a && (/^(INPUT|TEXTAREA)$/.test(a.tagName) || a.isContentEditable) && a.offsetParent !== null; };
+API?.onMenu((cmd) => {
+  if (cmd === 'open') openPlanUI();
+  else if (cmd === 'save') savePlanUI(false);
+  else if (cmd === 'saveAs') savePlanUI(true);
+  else if (cmd === 'undo') { if (editable()) document.execCommand('undo'); else undo(); }
+  else if (cmd === 'redo') { if (editable()) document.execCommand('redo'); else redo(); }
+});
+
 // ---------- Start: ohne vorbelegten Ort (ADR-0006) ----------
 function startHint() {
   const L = $('loading');
@@ -778,7 +838,7 @@ async function regionsChanged() {
   $('q').placeholder = regs.length ? 'Adresse, Ort oder Koordinaten' : 'Zuerst eine Region laden';
   if (!center) showSource(regs.length ? regionNames(regs.map((r) => r.id)) : '');
   if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
-  else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub);
+  else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub); // auch für eine geöffnete Planung, deren Region gerade geladen wurde
   else { $('loading').className = 'loading'; draw(); }
 }
 

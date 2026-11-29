@@ -1,10 +1,10 @@
 // Electron-Hauptprozess der Absperrplanung (ADR-0005).
 // Die Oberfläche läuft über das eigene Protokoll app:// und hat keinen Netzzugang. Nur dieser Prozess
 // spricht mit dem Netz, und nur mit download.geofabrik.de (electron/regions.mjs).
-import { app, BrowserWindow, protocol, session, shell, ipcMain, dialog } from 'electron';
-import { join, dirname, normalize, extname, sep } from 'node:path';
+import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog } from 'electron';
+import { join, dirname, normalize, extname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, appendFile } from 'node:fs/promises';
+import { readFile, writeFile, appendFile, stat } from 'node:fs/promises';
 import * as regions from './regions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..');
@@ -50,6 +50,62 @@ function createWindow() {
     webPreferences: { ...securePrefs, preload: join(HERE, 'preload.cjs') },
   });
   win.loadURL(ORIGIN + '/index.html');
+  // Ungespeicherte Änderungen: vor dem Schließen nachfragen (die Oberfläche meldet den Zustand über plan:dirty)
+  win.on('close', (ev) => {
+    if (!dirty.get(win.webContents)) return;
+    const c = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Verwerfen und schließen', 'Abbrechen'], defaultId: 1, cancelId: 1, message: 'Die Planung hat ungespeicherte Änderungen.', detail: 'Beim Schließen gehen sie verloren. Speichern geht über „Datei“, „Planung speichern“.' });
+    if (c === 1) ev.preventDefault();
+  });
+}
+
+// ---------- Planung als Datei (ADR-0006, Nachtrag; ADR-0007) ----------
+// Gespeichert wird nur auf ausdrücklichen Wunsch an einem Ort, den der Nutzer wählt. Den Pfad kennt nur dieser
+// Prozess und nur, solange das Fenster offen ist; die App führt keine Liste zuletzt geöffneter Planungen und ruft
+// app.addRecentDocument nie auf. ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge (test/app.mjs).
+const planPath = new WeakMap(), dirty = new WeakMap();
+const FILTERS = [{ name: 'Planung der Absperrplanung', extensions: ['absperrplanung'] }], MAX_PLAN = 20 * 1024 * 1024;
+const TEST_FILE = DEV ? process.env.ABSPERR_TEST_PLANFILE || null : null;
+async function savePlan(e, text, as) {
+  if (typeof text !== 'string' || text.length > MAX_PLAN) throw new Error('Die Planung ist zu groß.');
+  let file = TEST_FILE || (!as && planPath.get(e.sender));
+  if (!file) {
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Planung speichern', defaultPath: 'Absperrplanung.absperrplanung', filters: FILTERS, properties: ['createDirectory', 'showOverwriteConfirmation'] });
+    if (r.canceled || !r.filePath) return null; file = r.filePath;
+  }
+  await writeFile(file, text, 'utf8'); planPath.set(e.sender, file); dirty.set(e.sender, false);
+  return { name: basename(file) };
+}
+async function openPlan(e) {
+  let file = TEST_FILE;
+  if (!file) {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Planung öffnen', filters: FILTERS, properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null; file = r.filePaths[0];
+  }
+  if ((await stat(file)).size > MAX_PLAN) throw new Error('Die Datei ist zu groß für eine Planung.');
+  const text = await readFile(file, 'utf8'); planPath.set(e.sender, file); dirty.set(e.sender, false);
+  return { text, name: basename(file) };
+}
+// Menü der App. Rückgängig und Wiederholen gehen an die Oberfläche, die in Textfeldern das eingebaute Rückgängig nutzt
+function buildMenu() {
+  const send = (cmd) => (_, win) => { if (win) win.webContents.send('menu', cmd); };
+  const mac = process.platform === 'darwin';
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ role: 'appMenu' }] : []),
+    { label: 'Datei', submenu: [
+      { label: 'Planung öffnen …', accelerator: 'CmdOrCtrl+O', click: send('open') },
+      { label: 'Planung speichern', accelerator: 'CmdOrCtrl+S', click: send('save') },
+      { label: 'Planung speichern unter …', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveAs') },
+      { type: 'separator' }, mac ? { role: 'close', label: 'Fenster schließen' } : { role: 'quit', label: 'Beenden' },
+    ] },
+    { label: 'Bearbeiten', submenu: [
+      { label: 'Rückgängig', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
+      { label: 'Wiederholen', accelerator: 'Shift+CmdOrCtrl+Z', click: send('redo') },
+      { type: 'separator' },
+      { role: 'cut', label: 'Ausschneiden' }, { role: 'copy', label: 'Kopieren' }, { role: 'paste', label: 'Einsetzen' }, { role: 'selectAll', label: 'Alles auswählen' },
+    ] },
+    ...(DEV ? [{ label: 'Entwicklung', submenu: [{ role: 'reload', label: 'Neu laden' }, { role: 'toggleDevTools', label: 'Entwicklerwerkzeuge' }] }] : []),
+    { role: 'windowMenu', label: 'Fenster' },
+  ]));
 }
 
 const progressTo = (e) => (p) => { if (!e.sender.isDestroyed()) e.sender.send('regions:progress', p); };
@@ -86,6 +142,11 @@ app.whenReady().then(() => {
     return file ? changed(regions.importFile(file, progressTo(e))) : null;
   });
   ipcMain.handle('app:info', () => ({ dev: DEV, version: app.getVersion() }));
+  ipcMain.handle('plan:save', (e, text, as) => savePlan(e, text, !!as));
+  ipcMain.handle('plan:open', (e) => openPlan(e));
+  ipcMain.handle('plan:new', (e) => { planPath.delete(e.sender); dirty.set(e.sender, false); });
+  ipcMain.on('plan:dirty', (e, v) => dirty.set(e.sender, !!v));
+  buildMenu();
   ipcMain.handle('open:license', () => shell.openExternal(LICENSE_URL));
 
   createWindow();

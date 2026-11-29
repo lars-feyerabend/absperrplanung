@@ -35,6 +35,8 @@ export function initOptions({ S, save, onChange }) {
 
   return {
     rebuild: buildCatTable,
+    /** Übernimmt geänderte Einstellungen (etwa aus einer geöffneten Planung) in die Felder des Dialogs. */
+    sync() { $('tol').value = S.tol; $('merge').value = S.merge; $('minper').value = S.minPer; $('bt').checked = !!S.bt; buildCatTable(); },
     /** Zeigt in der Tabelle, wie viele der angezeigten Posten auf jede Wegeart fallen. */
     counts(posts) { CATS.forEach((c) => { $('cat-' + c.id).querySelector('[data-k=cnt]').textContent = c.on ? posts.filter((p) => p.cat === c).length : '–'; }); },
   };

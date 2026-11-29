@@ -16,6 +16,16 @@ contextBridge.exposeInMainWorld('absperr', {
   remove: (id) => ipcRenderer.invoke('regions:remove', id),
   importFile: (path) => ipcRenderer.invoke('regions:importFile', path),
   openLicense: () => ipcRenderer.invoke('open:license'),
+  // Planung als Datei: Speicherort wählt der Nutzer im Dialog des Systems; die Oberfläche sieht nur den Dateinamen
+  savePlan: (text, as) => ipcRenderer.invoke('plan:save', text, !!as),
+  openPlan: () => ipcRenderer.invoke('plan:open'),
+  newPlan: () => ipcRenderer.invoke('plan:new'),
+  setDirty: (v) => ipcRenderer.send('plan:dirty', !!v),
+  onMenu: (fn) => {
+    const h = (_, cmd) => fn(cmd);
+    ipcRenderer.on('menu', h);
+    return () => ipcRenderer.removeListener('menu', h);
+  },
   onChanged: (fn) => {
     const h = () => fn();
     ipcRenderer.on('regions:changed', h);
