@@ -78,7 +78,7 @@ export function initRegions({ api, onChange }) {
 
   function item(c, selected, have, memo) {
     const st = statusOf(c.id, have, memo), n = sizes.get(c.id), hasKids = (kids.get(c.id) || []).length > 0;
-    return `<button type="button" role="option" data-id="${esc(c.id)}" aria-selected="${selected}"><span class="rstate">${st === 'none' ? '' : ICON[st]}</span>`
+    return `<button type="button" role="option" data-id="${esc(c.id)}" aria-selected="${selected}" title="${esc(c.name)}"><span class="rstate">${st === 'none' ? '' : ICON[st]}</span>`
       + `<span class="rname">${esc(c.name)}</span><span class="rsize">${n ? mb(n) : n === null ? '' : '…'}</span>${hasKids ? ICON.chev : ''}</button>`;
   }
 

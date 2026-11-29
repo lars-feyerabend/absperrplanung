@@ -258,6 +258,7 @@ li:hover>.pp,li.sel>.pp{display:none}
 
 /* ---------- Dialoge ---------- */
 .dlg{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:18px 20px 20px;box-shadow:var(--shadow-2)}
+dialog:not([open]){display:none!important}
 .dlg::backdrop{background:rgba(15,23,42,.38);backdrop-filter:blur(3px)}
 .dlg h2{font-size:17px}
 .dlghead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
@@ -289,7 +290,7 @@ td label{display:flex;align-items:center;gap:8px}
 /* Willkommen beim ersten Start */
 .welcome{width:min(520px,calc(100vw - 32px));padding:28px 32px 26px;text-align:center}
 .welcome::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(6px)}
-.wlogo{display:block;margin:0 auto 10px}
+.wlogo{display:block;margin:-8px auto 4px}
 .welcome h2{font-size:21px}
 .wlead{color:var(--muted);margin:8px auto 16px;max-width:42ch}
 .wsteps{text-align:left;margin:0 0 14px;padding:0;list-style:none;counter-reset:s}
@@ -299,7 +300,7 @@ td label{display:flex;align-items:center;gap:8px}
 .wnote{color:var(--faint);font-size:12.5px;margin:0 0 18px}
 
 /* Taktische Zeichen: feste Höhe, Gruppen als Abschnitte mit haftender Überschrift */
-.zdlg{width:min(760px,calc(100vw - 32px));height:min(720px,calc(100vh - 48px));display:flex;flex-direction:column;padding-bottom:0}
+.zdlg{width:min(760px,calc(100vw - 32px));height:min(720px,calc(100vh - 48px));flex-direction:column;padding-bottom:0}
 .zdlg[open]{display:flex}
 .zfilter{display:flex;gap:8px;margin:6px 0 10px}
 .zsearch{flex:1}
@@ -316,11 +317,11 @@ td label{display:flex;align-items:center;gap:8px}
 .zdlg .dlgfoot,.regdlg .dlgfoot{margin-bottom:0;border-radius:0 0 14px 14px}
 
 /* Regionen im Stil von Spalten: Ebenen nebeneinander, rechts die Angaben zur gewählten Region */
-.regdlg{width:min(1040px,calc(100vw - 32px));height:min(620px,calc(100vh - 48px));display:flex;flex-direction:column;padding-bottom:0}
+.regdlg{width:min(1200px,calc(100vw - 32px));height:min(620px,calc(100vh - 48px));flex-direction:column;padding-bottom:0}
 .regdlg[open]{display:flex}
 .regfilter{margin:4px 0 10px}
 .regcols{flex:1 1 auto;min-height:0;display:flex;border:1px solid var(--line);border-radius:10px;overflow-x:auto;overflow-y:hidden}
-.regcol{flex:0 0 260px;min-height:0;overflow-y:auto;border-right:1px solid var(--line);padding:4px}
+.regcol{flex:0 0 250px;min-height:0;overflow-y:auto;border-right:1px solid var(--line);padding:4px}
 .regcol button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:6px;background:none;cursor:pointer;text-align:left}
 .regcol button:hover{background:var(--sunk)}
 .regcol button[aria-selected="true"]{background:var(--thw);color:var(--on-thw)}

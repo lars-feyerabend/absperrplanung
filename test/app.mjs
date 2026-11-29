@@ -74,6 +74,7 @@ await sleep(800);
 
 ok(await ev(`document.getElementById('welcome').open && !document.getElementById('searchform').offsetParent`), 'Erststart ohne Region zeigt den Willkommensdialog und blendet die Suche aus');
 ok(await ev(`document.getElementById('clabel').textContent === 'Kein Mittelpunkt'`), 'kein vorbelegter Mittelpunkt');
+ok(await ev(`document.documentElement.scrollHeight === innerHeight`), 'Fenster ohne Bildlauf (geschlossene Dialoge belegen keinen Platz)');
 
 const t0 = Date.now();
 if (process.env.DEBUG) await ev(`(() => { window.__changed = 0; window.absperr.onChanged(() => { window.__changed++; }); return 1; })()`);
@@ -120,6 +121,12 @@ await until(`document.getElementById('nposts').textContent === '${posts}' && doc
 await ev(`(document.getElementById('take').click(), 1)`);
 await until(`document.getElementById('ph-planen').classList.contains('on')`);
 ok(await ev(`document.getElementById('posts').children.length === ${posts} && document.getElementById('sum').textContent.includes('alle Zugänge gesperrt')`), `Radius übernommen: ${await ev(`document.getElementById('sum').textContent`)}`);
+// Kopieren aus der Infokarte über den Hauptprozess (schreibt in die echte Zwischenablage des Rechners)
+await ev(`(document.querySelectorAll('#posts li')[0].click(), 1)`); await sleep(200);
+await ev(`(document.querySelector('#info .copy.sec').click(), 1)`); await sleep(300);
+const copied = await ev(`document.getElementById('flash').textContent`);
+ok(/^Kopiert: \d+\.\d+, \d+\.\d+$/.test(copied), `Koordinate aus der Infokarte kopiert (${copied})`);
+await key('Escape', 'Escape', 27);
 
 // Planung von Hand (ADR-0007): Posten löschen öffnet eine Lücke, ein Posten von Hand an der Lücke schließt sie
 await ev(`(document.querySelectorAll('#posts li')[2].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(300);
