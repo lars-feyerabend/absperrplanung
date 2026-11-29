@@ -136,9 +136,12 @@ macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0
 npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader und Suche
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
+REGION=<installierte region> node test/karte-tempo.mjs
 ```
 
 `npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test braucht macOS und läuft in Claude Code nur außerhalb der Sandbox.
+
+`test/karte-tempo.mjs` misst, wie schnell die Karte beim Verschieben und Zoomen folgt (Modus „Abschätzen“, 1000 m in Wuppertal-Elberfeld, Zeichenzeit je Bild und lange Aufgaben). Er braucht den Ordner einer installierten Region, die Wuppertal enthält (Regierungsbezirk Düsseldorf), liest ihn nur und läuft ebenfalls nur außerhalb der Sandbox.
 
 ## Externe Dienste
 

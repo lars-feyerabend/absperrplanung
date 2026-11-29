@@ -34,7 +34,7 @@ tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (asset
 tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vendor/ (vcpkg, ADR-0005 Nachtrag Build)
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
 fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
-test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs)
+test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs); Bildzeit der Karte (test/karte-tempo.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory dieses Projekts (siehe unten)
 LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften, Zeichen, Electron, OSM-Daten
@@ -46,6 +46,7 @@ npm run app          # startet die Electron-App (vorher npm install; osmium muss
 npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader, Suche
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=<auszug.osm.pbf> npm run test:app   # App von außen prüfen, nur außerhalb der Sandbox
+REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
 npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 ```
 
