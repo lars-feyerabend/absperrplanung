@@ -82,11 +82,29 @@ jobs:
         with:
           name: osmium-${{ matrix.platform }}
           path: vendor
+      # download-artifact setzt beim Entpacken keine Dateirechte. Ohne diesen Schritt fehlt osmium im Paket das
+      # Ausführungsrecht, und die App scheitert beim Laden einer Region mit EACCES (Release 1.0.0 auf macOS und Linux).
+      - name: osmium ausführbar machen
+        if: runner.os != 'Windows'
+        shell: bash
+        run: chmod +x vendor/osmium/*/osmium
       - name: App paketieren
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false' # keine Signatur mit einem Zertifikat; macOS bekommt die Ad-hoc-Signatur aus package.json
         run: npx electron-builder --publish never
+      # Prüft das osmium, das im fertigen Paket liegt, denn ohne Paket greift die App auf ein installiertes osmium zurück
+      # und der Fehler fiele nirgends auf.
+      - name: osmium im Paket prüfen
+        shell: bash
+        run: |
+          found=$(find dist -type f \( -name osmium -o -name osmium.exe \) -path '*/bin/*')
+          [ -n "$found" ] || { echo "Im Paket liegt kein osmium."; exit 1; }
+          for f in $found; do
+            ls -l "$f"
+            if [ "$RUNNER_OS" != Windows ] && [ ! -x "$f" ]; then echo "$f ist nicht ausführbar."; exit 1; fi
+            "$f" --version
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.platform }}
