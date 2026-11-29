@@ -3,8 +3,9 @@
 // Umkreis berühren; daraus entstehen dieselben Elemente, die früher die Overpass-Abfrage lieferte,
 // im selben Umkreis. buildArea in osm.js macht daraus die Datenstruktur der App.
 import { buildArea, projection } from './osm.js';
+import { decodeLine } from './regionformat.js';
 
-export const CELL_DLAT = 0.02, CELL_DLON = 0.03; // muss zu tools/region-build.mjs passen
+export const CELL_DLAT = 0.04, CELL_DLON = 0.06; // muss zu tools/region-build.mjs passen
 // Umkreise der früheren Abfrage (osm.js, query): Wege 1,7 km, Gebäude und Adresspunkte 1,4 km.
 // Overpass misst auf der Kugel, die App in einer lokalen Projektion, die um etwa 0,1 % längere Strecken
 // ergibt. Der Zuschlag sorgt dafür, dass am Rand kein Weg fehlt, den die frühere Abfrage geliefert hätte.
@@ -28,11 +29,6 @@ export function cellsAround(lat, lon, r = R_WAYS + R_MARGIN) {
   return out;
 }
 
-function decodeLine(coords) {
-  const pts = []; let a = 0, o = 0;
-  for (let i = 0; i < coords.length; i += 2) { a += coords[i]; o += coords[i + 1]; pts.push({ lat: a / 1e7, lon: o / 1e7 }); }
-  return pts;
-}
 function segDist2(ax, ay, bx, by) { // Quadrat des Abstands des Ursprungs zur Strecke a–b
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
   let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
@@ -52,18 +48,18 @@ export async function collectElements(lat, lon, readers) {
       if (!text) continue;
       for (const line of text.split('\n')) {
         if (!line) continue;
-        const [id, tags, c] = JSON.parse(line);
+        const id = line.slice(0, line.indexOf('\t'));
         if (seen.has(id)) continue;
+        const { tags, pts: geometry } = decodeLine(line);
         const isNode = id[0] === 'n', r = radiusFor(tags, isNode);
-        if (!r) continue;
+        if (!r || !geometry.length) continue;
         const r2 = (r + R_MARGIN) ** 2;
         if (isNode) {
-          const p = P.toXY(c[0] / 1e7, c[1] / 1e7);
+          const { lat: a, lon: o } = geometry[0], p = P.toXY(a, o);
           if (p.x * p.x + p.y * p.y > r2) continue;
-          seen.add(id); elements.push({ type: 'node', id, lat: c[0] / 1e7, lon: c[1] / 1e7, tags });
+          seen.add(id); elements.push({ type: 'node', id, lat: a, lon: o, tags });
           continue;
         }
-        const geometry = decodeLine(c);
         let near = false, prev = P.toXY(geometry[0].lat, geometry[0].lon);
         if (geometry.length === 1) near = prev.x * prev.x + prev.y * prev.y <= r2;
         for (let i = 1; i < geometry.length && !near; i++) {
