@@ -203,6 +203,12 @@ if (pop) {
   ok(d.over === 0 && d.mm > 250 && d.mm <= 297, `jede Handkarte passt auf eine A4-Seite (${d.mm} mm hoch, ${d.over} übervoll)`);
   ok(d.fonts >= 3, `Schriften im Druckfenster geladen (${d.fonts})`);
   ok(/Funkrufname/.test(d.head) && /Ankunft gemeldet/.test(d.head) && d.notes === 0, 'Handkarte: Funkrufname und Ankunft im Kopf, kein Notizenblock');
+  // Das Kartenbild der Handkarte entsteht nach dem Satz im Seitenverhältnis seines Felds und füllt es ohne Leerstreifen
+  // gemessen in der Bildschirmansicht: Die Druckansicht im schmalen Fenster hätte eine andere Breite als das Papier
+  await ps('Emulation.setEmulatedMedia', { media: '' }); await sleep(300);
+  for (let i = 0; i < 50 && !(await pev(`[...document.querySelectorAll('.cmap img')].every((im) => im.complete && im.naturalWidth > 0)`)); i++) await sleep(200);
+  const fill = await pev(`[...document.querySelectorAll('.cmap')].map((b) => { const im = b.querySelector('img'); return Math.abs(im.naturalWidth / im.naturalHeight - b.clientWidth / b.clientHeight); })`);
+  ok(fill.length === nPosts && fill.every((x) => x < 0.03), `Karten der Handkarten füllen ihr Feld (größte Abweichung im Seitenverhältnis ${Math.max(...fill).toFixed(3)})`);
   // PDF direkt aus dem Druckfenster (ABSPERR_TEST_PDFFILE ersetzt den Dialog): erste Seite quer, Handkarten hochkant
   const pdf = await ev('window.absperr.savePdf()');
   const boxes = existsSync(PDFFILE) ? [...readFileSync(PDFFILE, 'latin1').matchAll(/\/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(+m[1]), Math.round(+m[2])]) : [];
