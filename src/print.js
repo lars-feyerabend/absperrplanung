@@ -79,8 +79,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .chead .post { font: 700 24pt/1 "Inter", Arial, sans-serif; display: flex; align-items: center; }
 .chead label { position: absolute; left: 2.5mm; top: 1.5mm; font-size: 8pt; color: #4A5263; }
 .chead input.f { border: 0; font-size: 14pt; padding: 7mm 0 0; height: 100%; }
-.chead .time { padding-top: 7mm; font-size: 12pt; }
-.chead .time input.f { width: 16mm; padding: 0; font-size: 14pt; text-align: center; border-bottom: .3mm solid #9AA1AD; height: auto; }
+.chead input.f.tbig { font: 600 20pt "IBM Plex Mono", monospace; text-align: center; padding: 6mm 0 0; }
 .cloc { margin: 3mm 0 0; font: 600 14pt/1.25 "Inter", Arial, sans-serif; }
 .ckind { color: #4A5263; font-size: 10pt; margin: 1mm 0 0; }
 .coords { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 3.5mm 0; }
@@ -174,7 +173,7 @@ export function openPrintWindow(o) {
     const OW = 1640, OH = 1318, os = Math.min(OW / (x2 - x1), OH / (y2 - y1));
     const ov = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, s: os };
     // Zeichen und Markierungen in fester Papiergröße: Kartenfeld 205 mm breit, Handkarte etwa 186 mm
-    const overview = renderToDataURL(data, ov, OW, OH, { ...common, markScale: OW / 204 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
+    const overview = renderToDataURL(data, ov, OW, OH, { ...common, postScale: 1.7, markScale: OW / 204 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
     const warn = o.unchecked ? 'Achtung: Ob die Linie dicht ist, ließ sich nicht prüfen.' : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
     const legendMarks = marks.filter((pm) => pm.m.name || pm.m.kind === 'text').map((pm) => `<div class="row${pm.m.kind === 'zeichen' ? ' z' : ''}"><img src="${swatch(pm.m, gray, symbolImage)}" alt=""><span>${esc(pm.m.kind === 'text' ? pm.m.text : pm.m.name)}<br><small>${esc(KINDS[pm.m.kind])}</small></span></div>`).join('');
     const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 2.6; x.setLineDash([6, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();
@@ -204,7 +203,7 @@ export function openPrintWindow(o) {
           <div class="chead">
             <div class="post">Posten ${p.n}</div>
             <div><label>Funkrufname</label><input class="f" data-k="p${p.n}-funk" aria-label="Funkrufname"></div>
-            <div><label>Ankunft gemeldet</label>${timeField(`p${p.n}-an`)}</div>
+            <div><label>Ankunft gemeldet</label><input class="f tbig" data-k="p${p.n}-an" aria-label="Ankunft gemeldet, Uhrzeit"></div>
           </div>
           <p class="cloc">${esc(p.desc.text)}</p>
           <p class="ckind">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}. Absperrung um ${esc(center.label)}, Radius ${fmt(R)} m.</p>

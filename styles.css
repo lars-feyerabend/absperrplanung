@@ -152,6 +152,7 @@ canvas.place{cursor:crosshair}
 .loading.on{display:grid}
 
 /* ---------- Infokarte zum Posten ---------- */
+.maptip{position:absolute;z-index:7;pointer-events:none;padding:4px 8px;border-radius:6px;background:var(--ink);color:var(--panel);font-size:12px;font-weight:550;white-space:nowrap;box-shadow:var(--shadow-2)}
 .info{position:absolute;left:64px;top:12px;width:300px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-2);display:none;z-index:5;overflow:hidden}
 .info.on{display:block}
 .ihead{display:flex;align-items:center;gap:8px;padding:10px 8px 6px 12px}

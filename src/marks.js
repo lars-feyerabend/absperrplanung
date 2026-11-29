@@ -42,6 +42,25 @@ export function drawMarks(ctx, list, sx, sy, s, opts = {}) {
   ctx.restore();
 }
 
+// Kräftige Fassung eines Zeichens: die feinen Linien der Vorlage werden verbreitert (das Bild mehrfach leicht versetzt
+// gezeichnet) und bekommen einen weißen Saum, damit das Zeichen neben den Markierungen mit ihren breiten Strichen
+// erkennbar bleibt. Zwischengespeichert je Bild und Größe in Gerätepixeln.
+const boldCache = new WeakMap();
+function boldSymbol(img, px) {
+  const n = Math.max(16, Math.round(px)), pad = 0.08;
+  let byImg = boldCache.get(img); if (!byImg) { byImg = new Map(); boldCache.set(img, byImg); }
+  if (byImg.has(n)) return byImg.get(n);
+  const S = Math.round(n * (1 + 2 * pad)), o = (S - n) / 2, ring = (c, r, steps) => { for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; c.drawImage(img, o + Math.cos(a) * r, o + Math.sin(a) * r, n, n); } c.drawImage(img, o, o, n, n); };
+  const bold = document.createElement('canvas'); bold.width = bold.height = S;
+  ring(bold.getContext('2d'), Math.max(0.8, n * 0.016), 12);
+  const halo = document.createElement('canvas'); halo.width = halo.height = S; const h = halo.getContext('2d');
+  ring(h, Math.max(1.5, n * 0.045), 16); h.globalCompositeOperation = 'source-in'; h.fillStyle = '#fff'; h.fillRect(0, 0, S, S);
+  h.globalCompositeOperation = 'source-over'; h.drawImage(bold, 0, 0);
+  const res = { c: halo, pad };
+  if (byImg.size > 12) byImg.delete(byImg.keys().next().value);
+  byImg.set(n, res); return res;
+}
+
 function drawOne(ctx, pm, sx, sy, s, k, gray, sel, symbolImage) {
   const m = pm.m, ink = inkOf(m.color, gray), P = pm.P;
   if (!P.length) return;
@@ -49,7 +68,7 @@ function drawOne(ctx, pm, sx, sy, s, k, gray, sel, symbolImage) {
     const z = SYMBOL_PX[m.size || 'm'] * k, x = sx(P[0][0]), y = sy(P[0][1]), img = symbolImage?.(m.symbol, gray);
     // Schwarzweiß: das farbige Zeichen in Graustufen. Die Druckfassung des Projekts (weiß mit farbiger Kontur) war
     // in Graustufen zu blass, um auf der Karte erkennbar zu sein.
-    if (img) { if (gray) ctx.filter = 'grayscale(1) contrast(1.15)'; ctx.drawImage(img, x - z / 2, y - z / 2, z, z); ctx.filter = 'none'; }
+    if (img) { const b = boldSymbol(img, z * Math.abs(ctx.getTransform().a)); if (gray) ctx.filter = 'grayscale(1) contrast(1.15)'; ctx.drawImage(b.c, x - z / 2 - b.pad * z, y - z / 2 - b.pad * z, z * (1 + 2 * b.pad), z * (1 + 2 * b.pad)); ctx.filter = 'none'; }
     else { ctx.strokeStyle = '#8A909C'; ctx.lineWidth = 1.5; ctx.strokeRect(x - z / 2, y - z / 2, z, z); }
     if (sel) { ctx.strokeStyle = '#14213D'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.strokeRect(x - z / 2 - 3, y - z / 2 - 3, z + 6, z + 6); ctx.setLineDash([]); }
     return;
@@ -94,12 +113,8 @@ export function labelPoint(pm) {
 function label(ctx, pm, sx, sy, s, k, gray) {
   if (!pm.m.name) return;
   const [x, y] = labelPoint(pm);
-  if (pm.m.kind === 'zeichen') { // Name unter dem Zeichen
-    const yy = sy(y) + SYMBOL_PX[pm.m.size || 'm'] * k / 2 + 9 * k;
-    ctx.font = `600 ${11 * k}px "Inter",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), yy); ctx.fillStyle = '#14213D'; ctx.fillText(pm.m.name, sx(x), yy);
-    return;
-  }
+  // Taktische Zeichen sprechen für sich; ihr Name steht als Tooltip in der Karte und in der Legende, nicht darunter (Maintainer)
+  if (pm.m.kind === 'zeichen') return;
   ctx.font = `600 ${12 * k}px "Inter",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));
   ctx.fillStyle = inkOf(pm.m.color, gray); ctx.fillText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));

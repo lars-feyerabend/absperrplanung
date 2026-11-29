@@ -192,13 +192,13 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
     const x = sx(p.x), y = sy(p.y);
     if (x < -30 || y < -30 || x > W + 30 || y > H + 30) return;
     const focus = opts.focus === i, sel = opts.sel === i, other = opts.focus != null && !focus;
-    const r = focus ? 20 : sel ? 15 : other ? 9 : 11;
+    const ps = opts.postScale || 1, r = (focus ? 20 : sel ? 15 : other ? 9 : 11) * ps;
     if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = pal.post; ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
     if (focus) { ctx.beginPath(); ctx.arc(x, y, r + 10, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); }
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = other || !p.cat ? '#8A909C' : pal.post; ctx.fill(); // einheitlich orange (Maintainer); ohne Weg: freier Posten, grau
     ctx.lineWidth = sel || focus ? 3.5 : 2; ctx.strokeStyle = sel ? pal.ink : '#fff'; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = `600 ${focus ? 17 : sel ? 12.5 : other ? 9 : 11}px "IBM Plex Mono",monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; ctx.font = `600 ${(focus ? 17 : sel ? 12.5 : other ? 9 : 11) * ps}px "IBM Plex Mono",monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(p.n), x, y + 0.5);
   });
   // Offene Zugänge: roter Ring mit Ausrufezeichen
