@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, createWriteStream, statSync, copyFileSync } from 'node:fs';
 import { readFile, appendFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { get } from 'node:https';
+import { get, request as httpsRequest } from 'node:https';
 import { brotliDecompressSync } from 'node:zlib';
 import { prepareIndex, search as searchIndex } from '../src/search.js';
 import { parsePoly, coverage as coverageOf, inPoly } from '../src/coverage.js';
@@ -154,6 +154,35 @@ async function smallestRegionFor(points) {
 export async function size(id) {
   const p = (await catalogFull()).find((f) => f.properties.id === id)?.properties; if (!p) return null;
   const res = await request(p.urls.pbf); res.destroy(); return Number(res.headers['content-length']) || null;
+}
+
+// Größen der Auszüge für die Liste im Dialog: HEAD-Anfragen an Geofabrik, höchstens vier zugleich, für eine Woche in
+// groessen.json zwischengespeichert. Auch diese Anfragen stehen in netz.log.
+let sizeCache = null;
+function headSize(url, redirects = 3) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.hostname !== GEOFABRIK_HOST) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
+    appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} HEAD ${u.href}\n`).catch(() => {});
+    const req = httpsRequest(u, { method: 'HEAD', headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
+      res.resume();
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { resolve(headSize(new URL(res.headers.location, u).href, redirects - 1)); return; }
+      resolve(res.statusCode === 200 ? Number(res.headers['content-length']) || null : null);
+    });
+    req.on('error', reject); req.setTimeout(15000, () => req.destroy(new Error('Zeitüberschreitung'))); req.end();
+  });
+}
+export async function sizes(ids) {
+  const f = join(root(), 'groessen.json');
+  if (!sizeCache) sizeCache = readJSON(f) || {};
+  const byId = new Map((await catalogFull()).map((x) => [x.properties.id, x.properties])), out = {}, todo = [];
+  for (const id of ids) { const c = sizeCache[id]; if (c && Date.now() - c.t < 7 * 864e5) out[id] = c.n; else if (byId.get(id)?.urls?.pbf) todo.push(id); }
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => {
+    while (i < todo.length) { const id = todo[i++]; try { const n = await headSize(byId.get(id).urls.pbf); sizeCache[id] = { n, t: Date.now() }; out[id] = n; } catch { out[id] = null; } }
+  }));
+  if (todo.length) writeFileSync(f, JSON.stringify(sizeCache));
+  return out;
 }
 
 // ---------- Laden, Aktualisieren, Löschen ----------

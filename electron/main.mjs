@@ -1,7 +1,7 @@
 // Electron-Hauptprozess der Absperrplanung (ADR-0005).
 // Die Oberfläche läuft über das eigene Protokoll app:// und hat keinen Netzzugang. Nur dieser Prozess
 // spricht mit dem Netz, und nur mit download.geofabrik.de (electron/regions.mjs).
-import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog, clipboard, nativeImage } from 'electron';
 import { join, dirname, normalize, extname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, writeFile, appendFile, stat } from 'node:fs/promises';
@@ -14,6 +14,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
 const LICENSE_URL = 'https://www.openstreetmap.org/copyright'; // einzige Adresse, die der Browser des Systems öffnen darf
 const DEV = !app.isPackaged;
+const ICON = join(ROOT, 'assets', 'icon', 'icon-512.png'); // Fenstersymbol unter Windows und Linux, Dock in der Entwicklung
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -46,7 +47,7 @@ async function serve(req) {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1400, height: 900, minWidth: 360, minHeight: 500, title: 'Absperrplanung', autoHideMenuBar: true,
+    width: 1400, height: 900, minWidth: 900, minHeight: 560, title: 'Absperrplanung', autoHideMenuBar: true, icon: ICON,
     webPreferences: { ...securePrefs, preload: join(HERE, 'preload.cjs') },
   });
   win.loadURL(ORIGIN + '/index.html');
@@ -101,7 +102,8 @@ function buildMenu() {
       { label: 'Rückgängig', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
       { label: 'Wiederholen', accelerator: 'Shift+CmdOrCtrl+Z', click: send('redo') },
       { type: 'separator' },
-      { role: 'cut', label: 'Ausschneiden' }, { role: 'copy', label: 'Kopieren' }, { role: 'paste', label: 'Einsetzen' }, { role: 'selectAll', label: 'Alles auswählen' },
+      // Kopieren geht an die Oberfläche: in Textfeldern das Übliche, über der Karte die Koordinate unter dem Mauszeiger
+      { role: 'cut', label: 'Ausschneiden' }, { label: 'Kopieren', accelerator: 'CmdOrCtrl+C', click: send('copy') }, { role: 'paste', label: 'Einsetzen' }, { role: 'selectAll', label: 'Alles auswählen' },
     ] },
     ...(DEV ? [{ label: 'Entwicklung', submenu: [{ role: 'reload', label: 'Neu laden' }, { role: 'toggleDevTools', label: 'Entwicklerwerkzeuge' }] }] : []),
     { role: 'windowMenu', label: 'Fenster' },
@@ -132,6 +134,7 @@ app.whenReady().then(() => {
   ipcMain.handle('regions:coverage', (_, lat, lon, r) => regions.coverage(+lat, +lon, +r));
   ipcMain.handle('regions:catalog', () => regions.catalog());
   ipcMain.handle('regions:size', (_, id) => regions.size(String(id)));
+  ipcMain.handle('regions:sizes', (_, ids) => regions.sizes(Array.isArray(ids) ? ids.slice(0, 120).map(String) : []));
   ipcMain.handle('regions:install', (e, id) => changed(regions.install(String(id), progressTo(e))));
   ipcMain.handle('regions:update', (e, id) => changed(regions.update(String(id), progressTo(e))));
   ipcMain.handle('regions:remove', (_, id) => changed(Promise.resolve().then(() => regions.remove(String(id)))));
@@ -145,10 +148,12 @@ app.whenReady().then(() => {
   ipcMain.handle('plan:save', (e, text, as) => savePlan(e, text, !!as));
   ipcMain.handle('plan:open', (e) => openPlan(e));
   ipcMain.handle('plan:new', (e) => { planPath.delete(e.sender); dirty.set(e.sender, false); });
+  ipcMain.handle('clip:write', (_, t) => { clipboard.writeText(String(t ?? '').slice(0, 500)); });
   ipcMain.on('plan:dirty', (e, v) => dirty.set(e.sender, !!v));
   buildMenu();
   ipcMain.handle('open:license', () => shell.openExternal(LICENSE_URL));
 
+  if (process.platform === 'darwin' && DEV) { const img = nativeImage.createFromPath(ICON); if (!img.isEmpty()) app.dock.setIcon(img); }
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });

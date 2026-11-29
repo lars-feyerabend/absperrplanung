@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('absperr', {
   coverage: (lat, lon, r) => ipcRenderer.invoke('regions:coverage', lat, lon, r),
   catalog: () => ipcRenderer.invoke('regions:catalog'),
   size: (id) => ipcRenderer.invoke('regions:size', id),
+  sizes: (ids) => ipcRenderer.invoke('regions:sizes', ids),
   install: (id) => ipcRenderer.invoke('regions:install', id),
   update: (id) => ipcRenderer.invoke('regions:update', id),
   remove: (id) => ipcRenderer.invoke('regions:remove', id),
@@ -21,6 +22,7 @@ contextBridge.exposeInMainWorld('absperr', {
   openPlan: () => ipcRenderer.invoke('plan:open'),
   newPlan: () => ipcRenderer.invoke('plan:new'),
   setDirty: (v) => ipcRenderer.send('plan:dirty', !!v),
+  copy: (text) => ipcRenderer.invoke('clip:write', String(text)),
   onMenu: (fn) => {
     const h = (_, cmd) => fn(cmd);
     ipcRenderer.on('menu', h);

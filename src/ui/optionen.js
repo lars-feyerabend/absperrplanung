@@ -13,7 +13,7 @@ export function initOptions({ S, save, onChange }) {
     const tb = $('cats'); tb.innerHTML = '';
     CATS.forEach((c) => {
       const tr = document.createElement('tr'); tr.id = 'cat-' + c.id; if (!c.on) tr.className = 'cat-off';
-      tr.innerHTML = `<td><label><input type="checkbox" ${c.on ? 'checked' : ''}><span class="sw" style="color:var(--c-${c.id});background:var(--c-${c.id})"></span>${c.name}</label></td>`
+      tr.innerHTML = `<td><label><input type="checkbox" ${c.on ? 'checked' : ''}>${c.name}</label></td>`
         + `<td class="n" data-k="cnt">0</td><td class="n"><input type="number" min="0" max="20" step="1" value="${c.per}" aria-label="Kräfte je Posten für ${c.name}"></td>`;
       const cb = tr.querySelector('input[type=checkbox]'), nb = tr.querySelector('input[type=number]');
       cb.addEventListener('change', () => { c.on = cb.checked; tr.className = c.on ? '' : 'cat-off'; save(); onChange(); });

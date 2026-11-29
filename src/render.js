@@ -5,12 +5,14 @@ export const LIGHT = {
   bg: '#F2F1EC', bld: '#D9D5CC', bldEdge: '#C8C3B8', forest: '#DCE8D2', green: '#E4EDD8', res: '#ECE9E3', ind: '#E6E1EA',
   water: '#BFD6EA', road: '#FFFFFF', casing: '#BDB7AC', minor: '#A9A397', rail: '#8A8A8A', label: '#2E333D', thw: '#003399', ink: '#14213D',
   main: '#C8102E', ramp: '#7A1F5C', minor_c: '#E07A00', service: '#8A6F3A', track: '#4E8A3E', foot: '#1F8A8A', mw: '#555B66',
+  post: '#E8710A', safe: '#1E9E4A',
 };
 // Graustufen für den Schwarzweiß-Druck (ADR-0007): Karte hell und grau, Absperrung und Posten schwarz
 export const GRAY = {
   bg: '#F6F6F6', bld: '#DCDCDC', bldEdge: '#C4C4C4', forest: '#EBEBEB', green: '#EFEFEF', res: '#F1F1F1', ind: '#ECECEC',
   water: '#D2D2D2', road: '#FFFFFF', casing: '#B4B4B4', minor: '#9C9C9C', rail: '#808080', label: '#222222', thw: '#000000', ink: '#000000',
   main: '#333333', ramp: '#333333', minor_c: '#333333', service: '#333333', track: '#333333', foot: '#333333', mw: '#333333',
+  post: '#333333', safe: '#555555',
 };
 export function paletteFromCSS() {
   const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -18,6 +20,7 @@ export function paletteFromCSS() {
     bg: v('--map-bg'), bld: v('--map-bld'), bldEdge: v('--map-bld-edge'), forest: v('--map-forest'), green: v('--map-green'), res: v('--map-res'), ind: v('--map-ind'),
     water: v('--map-water'), road: v('--map-road'), casing: v('--map-casing'), minor: v('--map-minor'), rail: v('--map-rail'), label: v('--map-label'), thw: v('--thw'), ink: v('--ink'),
     main: v('--c-main'), ramp: v('--c-ramp'), minor_c: v('--c-minor'), service: v('--c-service'), track: v('--c-track'), foot: v('--c-foot'), mw: v('--c-mw'),
+    post: v('--post'), safe: v('--safe'),
   };
 }
 export function catColor(pal, id) { return id === 'minor' ? pal.minor_c : pal[id]; }
@@ -68,7 +71,7 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
   for (const p of ov.places) {
     if (s < (PLACE_MIN_S[p.kind] ?? 1)) continue;
     const x = sx(p.x), y = sy(p.y); if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
-    const size = PLACE_FONT[p.kind] || 11; ctx.font = `${p.kind === 'city' || p.kind === 'town' ? 600 : 500} ${size}px "Barlow",sans-serif`;
+    const size = PLACE_FONT[p.kind] || 11; ctx.font = `${p.kind === 'city' || p.kind === 'town' ? 600 : 500} ${size}px "Inter",sans-serif`;
     const w = ctx.measureText(p.name).width / 2 + 4, h = size / 2 + 3;
     if (taken.some((t) => Math.abs(t.x - x) < t.w + w && Math.abs(t.y - y) < t.h + h)) continue;
     taken.push({ x, y, w, h }); ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y);
@@ -145,7 +148,7 @@ export function drawGrid(ctx, g, sx, sy, W, H, o = {}) {
     ctx.strokeStyle = l.kind === 'Z' ? 'rgba(20,33,61,.8)' : 'rgba(20,33,61,.4)'; ctx.setLineDash(l.kind === 'Z' ? [8 * k, 5 * k] : []);
     ctx.beginPath(); l.pts.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)))); ctx.stroke();
   }
-  ctx.setLineDash([]); ctx.font = `600 ${11 * k}px "Barlow",sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  ctx.setLineDash([]); ctx.font = `500 ${11 * k}px "IBM Plex Mono",monospace`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   const cross = (P, ax, v) => { for (let i = 1; i < P.length; i++) { const a = P[i - 1][ax], b = P[i][ax]; if (a !== b && (a - v) * (b - v) <= 0) { const t = (v - a) / (b - a); return [P[i - 1][0] + t * (P[i][0] - P[i - 1][0]), P[i - 1][1] + t * (P[i][1] - P[i - 1][1])]; } } return null; };
   for (const l of g.lines) {
     if (l.kind === 'Z') continue;
@@ -172,9 +175,9 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   }
   if (opts.labels && s > 0.9) drawLabels(ctx, roads, sx, sy, s, W, H, pal, opts.labelSize || 12);
 
-  // Overlay „Gesperrter Bereich“: von innen erreichbare Wege in der Farbe des THW, Wege nach außen rot
+  // Overlay „Gesperrter Bereich“: abgeschirmte Wege innerhalb der Linie grün, Wege nach außen rot (Ampellogik, Maintainer)
   const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
-  if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.thw, 0.45), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
+  if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.safe, 0.6), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
   if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft, symbolImage: opts.symbolImage, scale: opts.markScale || 1 });
   if (opts.measure) drawMeasure(ctx, opts.measure, sx, sy);
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
@@ -186,12 +189,12 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
     if (x < -30 || y < -30 || x > W + 30 || y > H + 30) return;
     const focus = opts.focus === i, sel = opts.sel === i, other = opts.focus != null && !focus;
     const r = focus ? 20 : sel ? 15 : other ? 9 : 11;
-    if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = catColor(pal, m.road.cat.id); ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
+    if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = pal.post; ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
     if (focus) { ctx.beginPath(); ctx.arc(x, y, r + 10, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); }
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = other || !p.cat ? '#8A909C' : catColor(pal, p.cat.id); ctx.fill(); // ohne Weg: freier Posten, grau
+    ctx.fillStyle = other || !p.cat ? '#8A909C' : pal.post; ctx.fill(); // einheitlich orange (Maintainer); ohne Weg: freier Posten, grau
     ctx.lineWidth = sel || focus ? 3.5 : 2; ctx.strokeStyle = sel ? pal.ink : '#fff'; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${focus ? 20 : sel ? 14 : other ? 10 : 12}px "Barlow Condensed",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; ctx.font = `600 ${focus ? 17 : sel ? 12.5 : other ? 9 : 11}px "IBM Plex Mono",monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(p.n), x, y + 0.5);
   });
   // Offene Zugänge: roter Ring mit Ausrufezeichen
@@ -199,12 +202,12 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
     const x = sx(e.x), y = sy(e.y);
     if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
     ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = pal.main; ctx.stroke();
-    ctx.fillStyle = pal.main; ctx.font = '700 17px "Barlow Condensed",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, y + 1);
+    ctx.fillStyle = pal.main; ctx.font = '800 15px "Inter",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, y + 1);
   }
 }
 
 function drawLabels(ctx, roads, sx, sy, s, W, H, pal, size) {
-  ctx.font = `500 ${size}px "Barlow",sans-serif`; ctx.fillStyle = pal.label; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `500 ${size}px "Inter",sans-serif`; ctx.fillStyle = pal.label; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3; ctx.strokeStyle = pal.bg; const seen = {};
   for (const r of roads) {
     if (!r.name || FOOT[r.hw] || r.hw === 'track' || r.area || (r.hw === 'service' && s < 2)) continue;
@@ -235,9 +238,9 @@ function decor(ctx, W, H, s) {
   const len = m * s, x0 = 18, y0 = H - 22;
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(x0 - 8, y0 - 24, len + 16, 34);
   ctx.strokeStyle = '#14213D'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0, y0 - 6); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.lineTo(x0 + len, y0 - 6); ctx.stroke();
-  ctx.fillStyle = '#14213D'; ctx.font = '600 14px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(m >= 1000 ? (m / 1000) + ' km' : m + ' m', x0 + len / 2, y0 - 8);
+  ctx.fillStyle = '#14213D'; ctx.font = '500 13px "IBM Plex Mono",monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(m >= 1000 ? (m / 1000) + ' km' : m + ' m', x0 + len / 2, y0 - 8);
   const nx = W - 34, ny = 40;
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(nx, ny, 24, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#14213D'; ctx.beginPath(); ctx.moveTo(nx, ny - 18); ctx.lineTo(nx + 8, ny + 6); ctx.lineTo(nx, ny + 1); ctx.lineTo(nx - 8, ny + 6); ctx.closePath(); ctx.fill();
-  ctx.font = '700 13px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', nx, ny + 19);
+  ctx.font = '700 12px "Inter",sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', nx, ny + 19);
 }

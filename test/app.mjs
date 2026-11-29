@@ -68,11 +68,11 @@ const key = async (k, code, vk, mods = 0) => { await send('Input.dispatchKeyEven
 const sumText = () => ev(`document.getElementById('sum').textContent`);
 const markNames = () => ev(`[...document.querySelectorAll('#marks li .mname')].map((m) => m.firstChild.textContent)`);
 // Mitte des sichtbaren Kartenteils, dorthin springen „Zeigen“ und die Auswahl aus der Liste
-const visMid = () => ev(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.left + (104 + r.width - 384 - 12) / 2, y: r.top + r.height / 2 }; })()`);
+const visMid = () => ev(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`); // Seitenleiste liegt neben der Karte, Werkzeugleisten links und rechts sind gleich breit
 await until(`document.readyState === 'complete'`);
 await sleep(800);
 
-ok(await ev(`document.getElementById('loading').innerText.includes('Willkommen')`), 'Erststart ohne Region zeigt die Willkommenskarte mit „Region laden“');
+ok(await ev(`document.getElementById('welcome').open && !document.getElementById('searchform').offsetParent`), 'Erststart ohne Region zeigt den Willkommensdialog und blendet die Suche aus');
 ok(await ev(`document.getElementById('clabel').textContent === 'Kein Mittelpunkt'`), 'kein vorbelegter Mittelpunkt');
 
 const t0 = Date.now();
@@ -83,7 +83,7 @@ ok(region?.id, `Auszug übernommen in ${Math.round((Date.now() - t0) / 1000)} s 
 await until(`document.getElementById('regbtn').textContent.includes('(1)')`);
 if (process.env.DEBUG) console.log('Zustand nach Übernahme:', JSON.stringify(await ev(`({ btn: document.getElementById('regbtn').textContent, loading: document.getElementById('loading').className, bar: document.getElementById('placebar').className })`)), errors);
 await until(`document.getElementById('placebar').classList.contains('on')`);
-ok(await ev(`document.getElementById('placebar').classList.contains('on') && !document.getElementById('loading').classList.contains('on')`), 'Übersichtskarte mit Hinweis „Punkt setzen“');
+ok(await ev(`document.getElementById('placebar').classList.contains('on') && !document.getElementById('welcome').open && !!document.getElementById('searchform').offsetParent`), 'Übersichtskarte mit Hinweis „Punkt setzen“, Willkommensdialog zu, Suche sichtbar');
 
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(ADRESSE)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.querySelector('#sugg li[role=option]')`);
@@ -124,7 +124,7 @@ ok(await ev(`document.getElementById('posts').children.length === ${posts} && do
 // Planung von Hand (ADR-0007): Posten löschen öffnet eine Lücke, ein Posten von Hand an der Lücke schließt sie
 await ev(`(document.querySelectorAll('#posts li')[2].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(300);
 ok((await sumText()).includes('offen') && (await ev(`document.getElementById('hintline').textContent`)).includes('nicht gesperrt'), `Posten gelöscht, Lücke gemeldet: ${await sumText()}`);
-await ev(`([...document.querySelectorAll('#hintline button')].find((b) => b.textContent === 'Zeigen').click(), document.getElementById('t-seal').click(), document.getElementById('t-post').click(), 1)`);
+await ev(`([...document.querySelectorAll('#hintline button')].find((b) => b.textContent === 'Zeigen').click(), document.getElementById('t-seal').click(), document.querySelector('#plantools button[data-group=post]').click(), 1)`);
 let mid = await visMid(); await click(mid.x, mid.y); await sleep(400); await key('Escape', 'Escape', 27); await key('Escape', 'Escape', 27); // Werkzeug beenden, Auswahl aufheben
 ok((await sumText()).includes('alle Zugänge gesperrt') && await ev(`[...document.querySelectorAll('#posts li')].some((l) => l.innerText.includes('von Hand'))`), `Posten von Hand an der Lücke: ${await sumText()}`);
 ok(await ev(`document.getElementById('t-seal').getAttribute('aria-pressed') === 'true'`), 'Overlay „Gesperrter Bereich“ eingeschaltet');
@@ -133,16 +133,28 @@ const nPosts = await ev(`document.querySelectorAll('#posts li').length`);
 // Markierung und taktisches Zeichen über die Werkzeuge
 const mr = await ev(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
 const at = (fx, fy) => [mr.l + mr.w * fx, mr.t + mr.h * fy];
-await ev(`(document.getElementById('t-flaeche').click(), 1)`);
+await ev(`(document.querySelector('#plantools button[data-group=flaeche]').click(), 1)`);
 for (const [fx, fy] of [[0.3, 0.55], [0.45, 0.5], [0.45, 0.7]]) await click(...at(fx, fy));
 await key('Enter', 'Enter', 13);
 await ev(`(() => { const i = document.getElementById('mname'); i.value = 'Bereitstellungsraum'; i.dispatchEvent(new Event('input')); return 1; })()`);
-await ev(`(document.getElementById('t-zeichen').click(), 1)`); await until(`document.querySelectorAll('#zgrid button').length > 100`);
-const nSym = await ev(`document.querySelectorAll('#zgrid button').length`);
+await ev(`(document.querySelector('#plantools button[data-group=zeichen]').click(), 1)`); await until(`document.querySelectorAll('#zlist button').length > 100`);
+const nSym = await ev(`document.querySelectorAll('#zlist button').length`);
 await ev(`(() => { const q = document.getElementById('zq'); q.value = 'Zugtrupp'; q.dispatchEvent(new Event('input')); return 1; })()`); await sleep(300);
-await ev(`(document.querySelector('#zgrid button').click(), 1)`); await click(...at(0.35, 0.8)); await sleep(500);
+await ev(`(document.querySelector('#zlist button').click(), 1)`); await click(...at(0.35, 0.8)); await sleep(500);
 const names = await markNames();
 ok(names.includes('Bereitstellungsraum') && names.includes('Zugtrupp'), `Markierungen angelegt (${names.join(', ')}), ${nSym} Zeichen in der Auswahl`);
+
+// Werkzeuggruppe: Rechtsklick öffnet die Auswahl daneben, die Wahl ersetzt das Symbol des Knopfs
+await ev(`(document.querySelector('#plantools button[data-group=flaeche]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), 1)`); await sleep(200);
+const fly = await ev(`[...document.querySelectorAll('#flyout button')].map((b) => b.textContent)`);
+await ev(`([...document.querySelectorAll('#flyout button')].find((b) => b.textContent === 'Kreis').click(), 1)`); await sleep(100);
+ok(fly?.join() === 'Fläche,Rechteck,Kreis' && await ev(`document.querySelector('#plantools button[data-group=flaeche]').getAttribute('aria-label') === 'Kreis' && document.getElementById('flyout').hidden`), `Werkzeuggruppe: ${fly?.join(', ')}, gewählt: Kreis`);
+await key('Escape', 'Escape', 27);
+// UTMREF-Gitter über das Menü
+await ev(`(document.getElementById('menubtn').click(), document.getElementById('m-grid').click(), 1)`); await sleep(200);
+const gridOn = await ev(`document.getElementById('m-grid').getAttribute('aria-checked') === 'true'`);
+await ev(`(document.getElementById('menubtn').click(), document.getElementById('m-grid').click(), 1)`); await sleep(200);
+ok(gridOn && await ev(`document.getElementById('m-grid').getAttribute('aria-checked') === 'false'`), 'UTMREF-Gitter über das Menü ein- und ausgeschaltet');
 
 // Speichern und Öffnen als Datei
 await ev(`(document.getElementById('savebtn').click(), 1)`); await until(`document.getElementById('flash').textContent.includes('Gespeichert')`);

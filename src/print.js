@@ -1,7 +1,7 @@
 // Druckansicht (ADR-0007): Übersichtskarte auf DIN A4 quer mit Legende, Postenliste und optionale Handkarten
 // (DIN A4 hochkant). Markierungen, taktische Zeichen und auf Wunsch das UTMREF-Gitter erscheinen auf allen Karten;
 // „Für Schwarzweiß-Druck optimieren“ zeichnet Karte, Markierungen und Zeichen in ihren Graustufen-Fassungen.
-import { renderToDataURL, LIGHT, GRAY, catColor } from './render.js';
+import { renderToDataURL, LIGHT, GRAY } from './render.js';
 import { toGoogle, toUTMREF } from './coords.js';
 import { drawMarks, KINDS } from './marks.js';
 
@@ -15,35 +15,35 @@ const CSS = `
 @page quer { size: A4 landscape; margin: 12mm; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; background: #E3E6EB; color: #14213D; font: 9.5pt/1.35 "Barlow", "Segoe UI", Arial, sans-serif; }
+body { margin: 0; background: #E3E6EB; color: #14213D; font: 9.5pt/1.35 "Inter", "Segoe UI", Arial, sans-serif; }
 .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #14213D; color: #fff; font-size: 11pt; }
-.toolbar button { font: 700 12pt "Barlow Condensed", Arial, sans-serif; padding: 8px 18px; border: 0; border-radius: 6px; background: #fff; color: #003399; cursor: pointer; }
+.toolbar button { font: 700 12pt "Inter", Arial, sans-serif; padding: 8px 18px; border: 0; border-radius: 6px; background: #fff; color: #003399; cursor: pointer; }
 .toolbar span { opacity: .8; }
 .sheet { width: 210mm; margin: 10mm auto; padding: 12mm; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
-h1 { font: 700 20pt/1.1 "Barlow Condensed", Arial, sans-serif; margin: 0 0 1mm; }
+h1 { font: 700 18pt/1.15 "Inter", Arial, sans-serif; letter-spacing: -.01em; margin: 0 0 1mm; }
 .sub { color: #4A5263; margin: 0 0 4mm; font-size: 10.5pt; }
 .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: .3mm solid #9AA1AD; margin-bottom: 4mm; }
 .meta div { padding: 2mm 3mm; border-left: .3mm solid #9AA1AD; }
 .meta div:first-child { border-left: 0; }
-.meta b { display: block; font: 700 15pt/1.1 "Barlow Condensed", Arial, sans-serif; }
+.meta b { display: block; font: 600 14pt/1.1 "IBM Plex Mono", monospace; }
 .meta span { color: #4A5263; font-size: 8.5pt; }
 .fields { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3mm 6mm; margin-bottom: 4mm; }
 .fields label { font-size: 8.5pt; color: #4A5263; display: block; }
-input.f { width: 100%; border: 0; border-bottom: .3mm solid #9AA1AD; background: transparent; font: 10pt "Barlow", Arial, sans-serif; color: #14213D; padding: 1mm 0 .6mm; outline: none; }
+input.f { width: 100%; border: 0; border-bottom: .3mm solid #9AA1AD; background: transparent; font: 10pt "Inter", Arial, sans-serif; color: #14213D; padding: 1mm 0 .6mm; outline: none; }
 input.f:focus { background: #EEF2FB; }
 .overview { width: 100%; border: .3mm solid #9AA1AD; display: block; }
 .legend { font-size: 8pt; color: #4A5263; margin: 1.5mm 0 0; }
-h2 { font: 700 13pt/1.2 "Barlow Condensed", Arial, sans-serif; margin: 6mm 0 2mm; }
+h2 { font: 700 13pt/1.2 "Inter", Arial, sans-serif; margin: 6mm 0 2mm; }
 table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
-table.list th { font: 600 8pt "Barlow", Arial, sans-serif; color: #4A5263; text-align: left; border-bottom: .5mm solid #14213D; padding: 1.5mm 1.5mm; }
+table.list th { font: 600 8pt "Inter", Arial, sans-serif; color: #4A5263; text-align: left; border-bottom: .5mm solid #14213D; padding: 1.5mm 1.5mm; }
 table.list td { border-bottom: .3mm solid #9AA1AD; padding: 2mm 1.5mm; vertical-align: top; }
 table.list thead { display: table-header-group; }
 table.list tr { break-inside: avoid; page-break-inside: avoid; }
-.nr { font: 700 15pt/1 "Barlow Condensed", Arial, sans-serif; color: #fff; width: 9mm; height: 9mm; border-radius: 50%; display: grid; place-items: center; }
+.nr { font: 600 12pt/1 "IBM Plex Mono", monospace; color: #fff; width: 9mm; height: 9mm; border-radius: 50%; display: grid; place-items: center; }
 .loc b { display: block; font-weight: 600; }
 .loc small { display: block; color: #4A5263; margin-top: .6mm; }
-.co { font: 500 8.6pt/1.4 "Barlow", Arial, sans-serif; font-variant-numeric: tabular-nums; }
-.co span { color: #4A5263; font-size: 7.5pt; display: block; }
+.co { font: 500 8.6pt/1.4 "IBM Plex Mono", monospace; }
+.co span { color: #6B7385; font-size: 7.8pt; display: block; margin-top: .3mm; }
 .names input.f { margin-bottom: 1mm; }
 .time { display: flex; align-items: baseline; gap: 1mm; }
 .time input.f { width: 10mm; text-align: center; }
@@ -57,7 +57,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .qbody { display: grid; grid-template-columns: 1fr 64mm; gap: 5mm; height: 164mm; margin-top: 3mm; } /* Kopf etwa 15 mm, zusammen unter 186 mm */
 .qmap { width: 100%; height: 100%; object-fit: contain; border: .3mm solid #9AA1AD; display: block; min-height: 0; }
 .qleg { font-size: 8.6pt; overflow: hidden; display: flex; flex-direction: column; gap: 1mm; }
-.qleg h3 { font: 700 10.5pt "Barlow Condensed", Arial, sans-serif; margin: 2mm 0 .5mm; }
+.qleg h3 { font: 700 10.5pt "Inter", Arial, sans-serif; margin: 2mm 0 .5mm; }
 .qleg .row { display: grid; grid-template-columns: 13mm 1fr; gap: 2mm; align-items: center; break-inside: avoid; }
 .qleg .row img { width: 12mm; height: 6mm; object-fit: contain; }
 .qleg .row.z img { height: 8mm; }
@@ -68,20 +68,21 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .card { break-before: page; page-break-before: always; height: 272mm; display: flex; flex-direction: column; overflow: hidden; }
 .sheet.cardsheet { padding: 12mm; }
 .chead { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; border-bottom: .8mm solid #14213D; padding-bottom: 2.5mm; }
-.chead .post { font: 700 30pt/1 "Barlow Condensed", Arial, sans-serif; display: flex; align-items: center; gap: 4mm; }
+.chead .post { font: 700 24pt/1 "Inter", Arial, sans-serif; display: flex; align-items: center; gap: 4mm; }
 .chead .post i { display: inline-block; width: 7mm; height: 7mm; border-radius: 50%; }
 .chead .funk { width: 70mm; }
 .chead .funk label { font-size: 8.5pt; color: #4A5263; }
-.cloc { margin: 3mm 0 0; font: 600 14pt/1.25 "Barlow", Arial, sans-serif; }
+.cloc { margin: 3mm 0 0; font: 600 14pt/1.25 "Inter", Arial, sans-serif; }
 .ckind { color: #4A5263; font-size: 10pt; margin: 1mm 0 0; }
 .coords { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 3.5mm 0; }
 .coords div { border: .5mm solid #14213D; border-radius: 2mm; padding: 2mm 3mm; }
 .coords span { display: block; font-size: 8.5pt; color: #4A5263; }
-.coords b { display: block; font: 700 19pt/1.15 "Barlow Condensed", Arial, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; white-space: nowrap; }
+.coords b.sec { color: #4A5263; font-weight: 500; }
+.coords b { display: block; font: 600 16pt/1.15 "IBM Plex Mono", monospace; white-space: nowrap; }
 .cmap { flex: 1; min-height: 0; border: .3mm solid #9AA1AD; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #F2F1EC; }
 .cmap img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .cfoot { display: grid; grid-template-columns: 1fr 52mm; gap: 6mm; margin-top: 3.5mm; }
-.cfoot h3 { font: 700 11pt "Barlow Condensed", Arial, sans-serif; margin: 0 0 1mm; }
+.cfoot h3 { font: 700 11pt "Inter", Arial, sans-serif; margin: 0 0 1mm; }
 .cfoot .names input.f { font-size: 11pt; margin-bottom: 2mm; }
 .cfoot .arr { font-size: 10pt; }
 .cfoot .arr .time input.f { width: 18mm; font-size: 12pt; }
@@ -131,7 +132,7 @@ export function openPrintWindow(o) {
   if (!w) { alert('Das neue Fenster wurde blockiert. Bitte Pop-ups für diese Seite erlauben.'); return; }
   w.document.write('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Postenliste wird erstellt …</title></head><body style="font:16px sans-serif;padding:24px">Postenliste wird erstellt …</body></html>');
   w.document.close();
-  const pal = gray ? GRAY : LIGHT, dot = (p) => (gray ? '#333333' : p.cat ? catColor(LIGHT, p.cat.id) : '#8A909C');
+  const pal = gray ? GRAY : LIGHT, dot = (p) => (gray ? '#333333' : p.cat ? LIGHT.post : '#8A909C'); // einheitlich orange wie in der Karte
 
   // Ausschnitt der Übersicht: Umkreis, alle Posten und alle Markierungen, mit Rand
   let x1 = -(R + tol), y1 = -(R + tol), x2 = R + tol, y2 = R + tol;
@@ -155,7 +156,7 @@ export function openPrintWindow(o) {
     const warn = o.unchecked ? 'Achtung: Ob die Linie dicht ist, ließ sich nicht prüfen.' : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
     const legendMarks = marks.filter((pm) => pm.m.name || pm.m.kind === 'text').map((pm) => `<div class="row${pm.m.kind === 'zeichen' ? ' z' : ''}"><img src="${swatch(pm.m, gray, symbolImage)}" alt=""><span>${esc(pm.m.kind === 'text' ? pm.m.text : pm.m.name)}<br><small>${esc(KINDS[pm.m.kind])}</small></span></div>`).join('');
     const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 1.6; x.setLineDash([5, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();
-    const postDot = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.fillStyle = gray ? '#333' : LIGHT.minor_c; x.beginPath(); x.arc(24, 12, 7, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = '700 9px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('1', 24, 12.5); return c.toDataURL(); })();
+    const postDot = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.fillStyle = gray ? '#333' : LIGHT.post; x.beginPath(); x.arc(24, 12, 7, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = '600 8px "IBM Plex Mono",monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('1', 24, 12.5); return c.toDataURL(); })();
     const hasSymbols = marks.some((pm) => pm.m.kind === 'zeichen');
 
     const rows = posts.map((p) => {
@@ -163,7 +164,7 @@ export function openPrintWindow(o) {
       return `<tr>
         <td><span class="nr" style="background:${dot(p)}">${p.n}</span></td>
         <td class="loc"><b>${esc(p.desc.text)}</b><small>${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</small></td>
-        <td class="co">${toGoogle(p.lat, p.lon)}<span>Google Maps</span>${toUTMREF(p.lat, p.lon)}<span>UTMREF (WGS84)</span></td>
+        <td class="co">${toUTMREF(p.lat, p.lon)}<span>${toGoogle(p.lat, p.lon)}</span></td>
         <td><input class="f" data-k="p${p.n}-funk" aria-label="Funkrufname Posten ${p.n}"></td>
         <td class="names">${names}<small style="color:#4A5263">${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}</small></td>
         <td>${timeField(`p${p.n}-an`)}</td>
@@ -184,8 +185,8 @@ export function openPrintWindow(o) {
           <p class="cloc">${esc(p.desc.text)}</p>
           <p class="ckind">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}. Absperrung um ${esc(center.label)}, Radius ${fmt(R)} m.</p>
           <div class="coords">
-            <div><span>GPS, Google-Maps-Format</span><b>${toGoogle(p.lat, p.lon)}</b></div>
             <div><span>UTMREF (WGS84)</span><b>${toUTMREF(p.lat, p.lon)}</b></div>
+            <div><span>Dezimalgrad wie bei Google Maps</span><b class="sec">${toGoogle(p.lat, p.lon)}</b></div>
           </div>
           <div class="cmap"><img src="${img}" alt="Handkarte Posten ${p.n}"></div>
           <div class="cfoot">
@@ -234,7 +235,7 @@ export function openPrintWindow(o) {
   <h2>Posten</h2>
   <table class="list">
     <colgroup><col style="width:11mm"><col style="width:56mm"><col style="width:35mm"><col style="width:24mm"><col style="width:40mm"><col style="width:20mm"></colgroup>
-    <thead><tr><th>Nr.</th><th>Ort</th><th>Koordinaten</th><th>Funkrufname</th><th>Eingesetzte Kräfte</th><th>Ankunft</th></tr></thead>
+    <thead><tr><th>Nr.</th><th>Ort</th><th>UTMREF, darunter Dezimalgrad</th><th>Funkrufname</th><th>Eingesetzte Kräfte</th><th>Ankunft</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
   <p class="sum">${posts.length} Posten, ${sum} Einsatzkräfte. Kartendaten © OpenStreetMap-Mitwirkende, ODbL.</p>

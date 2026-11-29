@@ -58,7 +58,7 @@ function drawOne(ctx, pm, sx, sy, s, k, gray, sel, symbolImage) {
   ctx.lineWidth = (sel ? LINE_W + 1.5 : LINE_W) * k; ctx.strokeStyle = ink;
   if (m.kind === 'text') {
     ctx.setLineDash([]);
-    ctx.font = `600 ${15 * k}px "Barlow",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${15 * k}px "Inter",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lines = String(m.text || '').split('\n'), lh = 18 * k, y0 = sy(P[0][1]) - (lines.length - 1) * lh / 2;
     lines.forEach((t, j) => { ctx.lineWidth = 4 * k; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(t, sx(P[0][0]), y0 + j * lh); ctx.fillStyle = ink; ctx.fillText(t, sx(P[0][0]), y0 + j * lh); });
     if (sel) { ctx.strokeStyle = '#14213D'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); const w = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 10; ctx.strokeRect(sx(P[0][0]) - w / 2, y0 - lh / 2 - 2, w, lh * lines.length + 4); }
@@ -96,11 +96,11 @@ function label(ctx, pm, sx, sy, s, k, gray) {
   const [x, y] = labelPoint(pm);
   if (pm.m.kind === 'zeichen') { // Name unter dem Zeichen
     const yy = sy(y) + SYMBOL_PX[pm.m.size || 'm'] * k / 2 + 9 * k;
-    ctx.font = `600 ${11 * k}px "Barlow",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${11 * k}px "Inter",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), yy); ctx.fillStyle = '#14213D'; ctx.fillText(pm.m.name, sx(x), yy);
     return;
   }
-  ctx.font = `600 ${12 * k}px "Barlow",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 ${12 * k}px "Inter",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));
   ctx.fillStyle = inkOf(pm.m.color, gray); ctx.fillText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));
 }
@@ -181,7 +181,7 @@ export function drawMeasure(ctx, M, sx, sy) {
   const path = () => { ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)))); };
   path(); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 5; ctx.stroke();
   path(); ctx.strokeStyle = '#14213D'; ctx.lineWidth = 2; ctx.setLineDash(M.done ? [] : [7, 4]); ctx.stroke(); ctx.setLineDash([]);
-  ctx.font = '600 12px "Barlow",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '500 12px "IBM Plex Mono",monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (let i = 1; i < P.length; i++) {
     const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (!d) continue;
     const x = (sx(P[i][0]) + sx(P[i - 1][0])) / 2, y = (sy(P[i][1]) + sy(P[i - 1][1])) / 2, t = fmtLen(d), w = ctx.measureText(t).width + 8;

@@ -4,14 +4,15 @@ import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVert
 import { gridLines } from './grid.js';
 import { renderMarkList, renderMarkEditor } from './ui/markierungen.js';
 import { makeDescriber } from './describe.js';
-import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
+import { renderMap, paletteFromCSS, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
 import { loadAreaFromRegions, cellsAround, cellsInBox, loadCellsArea, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
 import { initOptions } from './ui/optionen.js';
-import { showPhase, renderPostList, renderHints, fmt, esc, kraefte } from './ui/seite.js';
+import { showPhase, renderPostList, renderHints, fmt, esc, kraefte, TRASH } from './ui/seite.js';
+import { initTools } from './ui/werkzeuge.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -243,19 +244,19 @@ function planHints() {
 
 // ---------- Seitenbereich ----------
 function renderSide() {
-  showPhase(ui, { hasCenter: !!center, searching, planned: pl.planned, folded, canPrint: ui === 'planen' && pl.posts.length > 0, radiusLocked: ui === 'abschaetzen' && S.mode === 'p' });
+  showPhase(ui, { hasRegions: !!regionsUI?.regions().length, hasCenter: !!center, searching, planned: pl.planned, folded, canPrint: ui === 'planen' && pl.posts.length > 0, radiusLocked: ui === 'abschaetzen' && S.mode === 'p' });
+  $('plantools').hidden = ui !== 'planen';
   $('leernote').textContent = st.loading ? 'Lade Kartendaten …' : '';
   if (document.activeElement !== $('ortr')) $('ortr').value = ui === 'planen' ? pl.radius : S.r;
   if (ui === 'abschaetzen') renderEstimate();
   if (ui === 'planen') {
-    $('recalc').textContent = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen';
+    { const t = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen'; $('recalc').title = t; $('recalc').setAttribute('aria-label', t); }
     $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo;
     renderHints($('hintline'), planHints());
-    renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
-    renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true));
+    renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), '', deletePost); // ohne Posten sagt es die Hinweiszeile
+    renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true), deleteMark);
     renderMarkEditor($('markedit'), pl.marks[st.msel], { onChange: markChange, onDelete: () => deleteMark(st.msel), onSymbol: () => openSymbols(st.msel) });
   }
-  $('plantools').hidden = ui !== 'planen';
   options.counts(shown());
   renderStatus();
 }
@@ -276,12 +277,18 @@ function select(i, focus) {
   const p = shown()[i];
   if (lis[i] && !focus) lis[i].scrollIntoView({ block: 'nearest' });
   const info = $('info');
-  const origin = p.origin === 'hand' ? ', von Hand' : p.origin ? ', berechnet' : '';
-  info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}${origin}</span><br>Besetzung: ${kraefte(p.per)}<br>`
-    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`
-    + (ui === 'planen' ? '<div class="infoacts"><button class="btn" id="infodel" type="button">Löschen</button><span class="muted">oder ziehen, um zu verschieben</span></div>' : '');
-  info.querySelector('.x').addEventListener('click', () => select(-1));
-  info.querySelector('#infodel')?.addEventListener('click', () => deletePost(st.sel));
+  const origin = p.origin === 'hand' ? 'von Hand' : p.origin ? 'berechnet' : '';
+  const utm = toUTMREF(p.lat, p.lon), dec = toGoogle(p.lat, p.lon);
+  info.innerHTML = `<div class="ihead"><span class="pnum${p.cat ? '' : ' free'}">${p.n}</span><b>Posten ${p.n}</b>`
+    + (ui === 'planen' ? `<button class="iconbtn del" data-a="del" type="button" aria-label="Posten löschen" title="Löschen (Entf)">${TRASH}</button>` : '')
+    + `<button class="iconbtn" data-a="x" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
+    + `<div class="ibody"><div class="ititle">${esc(p.desc.text)}</div><div class="imeta">${esc([p.desc.kinds, p.desc.shift].filter(Boolean).join(', '))}</div>`
+    + `<div class="imeta">${kraefte(p.per)}${origin ? `<span class="ibadge">${origin}</span>` : ''}</div></div>`
+    + `<div class="icoords"><button class="copy" type="button" data-copy="${utm}" title="UTMREF kopieren"><span class="v">${utm}</span>${COPY}</button>`
+    + `<button class="copy sec" type="button" data-copy="${dec}" title="Dezimalgrad kopieren"><span class="v">${dec}</span>${COPY}</button></div>`;
+  info.querySelector('[data-a=x]').addEventListener('click', () => select(-1));
+  info.querySelector('[data-a=del]')?.addEventListener('click', () => deletePost(st.sel));
+  info.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => { copyText(b.dataset.copy); b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1200); }));
   info.classList.add('on');
   if (focus) { if (view.s < 1.2) view.s = 1.5; view.cx = p.x + (W / 2 - visArea().cx) / view.s; view.cy = p.y; }
   draw();
@@ -325,9 +332,9 @@ function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H 
 // Sichtbarer Teil der Karte: links die Knopfleiste, rechts der Seitenbereich, solange er offen ist.
 // Zentriert wird auf diesen Teil, damit der Umkreis nicht unter dem Seitenbereich liegt.
 const FIT_PAD_Y = 12;
-// Breite der Werkzeugleiste links (zwei Spalten zu 40 px samt Rand)
-const TOOLBAR_W = 104;
-function visArea() { const x0 = TOOLBAR_W, x1 = W - (center && !folded ? 384 : 0) - 12; return { x0, x1, cx: (x0 + x1) / 2, w: Math.max(120, x1 - x0) }; }
+// Werkzeugleiste links und Ansichtsknöpfe rechts belegen je etwa 60 px; die Seitenleiste liegt neben der Karte
+const TOOLBAR_W = 60;
+function visArea() { const x0 = TOOLBAR_W, x1 = W - TOOLBAR_W; return { x0, x1, cx: (x0 + x1) / 2, w: Math.max(120, x1 - x0) }; }
 function fit() {
   const a = visArea();
   if (center) { const R = Math.max(shownR() || 300, 150) * 1.1 + S.tol; view.s = Math.max(0.1, Math.min(a.w, H - 2 * FIT_PAD_Y)) / (2 * R); view.cx = (W / 2 - a.cx) / view.s; view.cy = 0; }
@@ -376,6 +383,8 @@ cv.addEventListener('pointerdown', (e) => {
     const mi = hitMark(PM, wx, wy, tol);
     if (mi >= 0) { drag = { kind: 'mark', m: pl.marks[mi], mi, P0: PM[mi].P, w0: [wx, wy], snap: snapshot(), orig: JSON.stringify(pl.marks[mi]) }; return; }
   }
+  // Im Abschätzen sind die Posten eine Vorschau; wer einen ziehen will, bekommt den Hinweis statt einer verschobenen Karte
+  if (ui === 'abschaetzen' && !placing && hitPost(...localXY(e)) >= 0) flash('Zum Verschieben erst „Radius übernehmen“.');
   if (!placing) cv.classList.add('drag');
 });
 cv.addEventListener('pointermove', (e) => {
@@ -431,7 +440,7 @@ async function tap(e) {
   if (ui === 'planen' && i < 0) { const [wx, wy] = toWorld(x, y); const mi = hitMark(projMarks(), wx, wy, 8 / view.s); select(-1); selectMark(mi); return; }
   select(i, false);
 }
-function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', String(on)); updateHintbar(); }
+function setPlacing(on) { placing = on; $('placebtn').setAttribute('aria-pressed', String(on)); updateHintbar(); }
 /** Hinweis unten in der Karte und Mauszeiger je nach laufender Aktion. */
 const TOOL_HINT = {
   post: 'Auf die Karte klicken, um einen Posten zu setzen. Esc beendet.',
@@ -449,7 +458,7 @@ function updateHintbar() {
   $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : t || '';
   $('placebar').classList.toggle('on', !!(placing || t)); cv.classList.toggle('place', !!(placing || t));
 }
-$('place').onclick = () => setPlacing(!placing);
+$('placebtn').onclick = () => setPlacing(!placing);
 document.addEventListener('keydown', (e) => {
   // Tasten der Karte nur, wenn kein sichtbares Eingabefeld den Fokus hat und kein Dialog offen ist
   const ae = document.activeElement, typing = (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.offsetParent !== null) || document.querySelector('dialog[open]');
@@ -500,17 +509,16 @@ function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.i
 function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl.posts.splice(i, 1); changed(null); }
 function setTool(t) {
   tool = t;
-  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post'], ['t-messen', 'messen'], ...[...DRAW].map((k) => ['t-' + k, k])]) $(id).setAttribute('aria-pressed', String(tool === v));
+  tools.mark(tool);
   if (tool !== 'messen' && measure) { measure = null; $('measbar').hidden = true; }
   if (tool !== 'zeichen') pendingSymbol = null;
   if (draft && draft.kind !== tool) { draft = null; draw(); }
   updateHintbar();
 }
-$('t-select').onclick = () => setTool('select');
-for (const k of ['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']) $('t-' + k).onclick = () => setTool(tool === k ? 'select' : k);
-$('t-messen').onclick = () => setTool(tool === 'messen' ? 'select' : 'messen');
-$('t-zeichen').onclick = () => (tool === 'zeichen' ? setTool('select') : openSymbols(-1));
-$('t-post').onclick = $('ptpost').onclick = () => setTool(tool === 'post' ? 'select' : 'post');
+// Ein zweiter Klick auf das aktive Werkzeug führt zurück zum Auswählen; „Taktisches Zeichen“ öffnet die Auswahl
+const tools = initTools($('plantools'), $('flyout'), {
+  onPick: (t) => { if (t === 'zeichen') { if (tool === 'zeichen') setTool('select'); else openSymbols(-1); return; } setTool(tool === t && t !== 'select' ? 'select' : t); },
+});
 $('undo').onclick = undo; $('redo').onclick = redo;
 function applySealView() { $('t-seal').setAttribute('aria-pressed', String(!!S.sealView)); }
 $('t-seal').onclick = () => { S.sealView = !S.sealView; save(); applySealView(); draw(); };
@@ -527,17 +535,15 @@ $('fit').onclick = fit;
 
 // ---------- Ort: Suche (offline im Suchindex, ADR-0006), Punkt setzen, Ändern ----------
 let results = [];
-$('cbtn').onclick = () => {
-  if (!center) { setPlacing(!placing); return; }
-  searching = !searching; $('sugg').classList.remove('on'); renderSide();
-  if (searching) $('q').focus();
-};
+// Bleistift: anderen Mittelpunkt suchen; das Kreuz in der Suchleiste bricht ab
+$('cbtn').onclick = () => { searching = true; renderSide(); $('q').focus(); };
+$('searchcancel').onclick = () => { searching = false; $('sugg').classList.remove('on'); $('q').value = ''; setPlacing(false); renderSide(); };
 $('searchform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('q').value.trim(); if (q.length < 2) return;
   const ul = $('sugg');
   const c = parseCoords(q);
-  if (c) { ul.classList.remove('on'); $('q').value = ''; newCenter(c.lat, c.lon, 'Koordinaten', `${toGoogle(c.lat, c.lon)} · UTMREF ${toUTMREF(c.lat, c.lon)}`); return; }
+  if (c) { ul.classList.remove('on'); $('q').value = ''; newCenter(c.lat, c.lon, 'Koordinaten', `${toUTMREF(c.lat, c.lon)} · ${toGoogle(c.lat, c.lon)}`); return; }
   ul.classList.add('on');
   if (!API || !regionsUI.regions().length) { ul.innerHTML = '<li style="cursor:default">Für die Suche zuerst eine Region laden.</li>'; return; }
   ul.innerHTML = '<li style="cursor:default">Suche …</li>';
@@ -586,6 +592,14 @@ $('ortr').addEventListener('input', () => {
   if (ui === 'abschaetzen') compute(false); else draw();
 });
 $('ortr').addEventListener('change', () => { $('ortr').value = ui === 'planen' ? pl.radius : S.r; autoFit(); });
+// Beim Klick ins Radiusfeld erscheint darunter ein Regler von 0 bis 1 000 m
+const radpop = $('radpop'), ortslider = $('ortslider');
+function openRadpop() { if ($('ortr').disabled) return; ortslider.value = $('ortr').value; radpop.hidden = false; }
+$('ortr').addEventListener('focus', openRadpop); $('ortr').addEventListener('click', openRadpop);
+ortslider.addEventListener('input', () => { $('ortr').value = ortslider.value; $('ortr').dispatchEvent(new Event('input')); });
+ortslider.addEventListener('change', () => autoFit());
+document.addEventListener('pointerdown', (e) => { if (!radpop.hidden && !e.target.closest('.radwrap')) radpop.hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !radpop.hidden) { radpop.hidden = true; $('ortr').blur(); } });
 
 const rIn = $('r'); rIn.value = S.r; let raf = 0;
 rIn.addEventListener('input', () => { if (S.mode !== 'r') return; S.r = +rIn.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => compute(false)); save(); });
@@ -647,20 +661,33 @@ const menu = $('menu'), menubtn = $('menubtn');
 function setMenu(on) { menu.hidden = !on; menubtn.setAttribute('aria-expanded', String(on)); }
 menubtn.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
 document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
-/** Klappt den Seitenbereich ein oder aus; der Kartenausschnitt bleibt auf dem sichtbaren Teil zentriert. */
-function setFolded(on) { const before = visArea().cx; folded = on; renderSide(); view.cx -= (visArea().cx - before) / view.s; draw(); }
-$('panelfold').onclick = () => setFolded(true);
-$('paneltab').onclick = () => setFolded(false);
+/** Blendet die Seitenleiste ein oder aus; die Karte wird breiter, der Mittelpunkt des Ausschnitts bleibt. */
+function setFolded(on) { folded = on; renderSide(); }
+$('sidetoggle').onclick = () => setFolded(!folded);
 // ohne Kartendaten gibt es nichts, worüber der Mauszeiger Koordinaten zeigen könnte
-function applyCoords() { $('coordbtn').setAttribute('aria-pressed', String(!!S.coords)); $('coordbox').hidden = !S.coords || !st.ov; }
-$('coordbtn').onclick = () => { S.coords = !S.coords; save(); applyCoords(); };
+function applyCoords() { $('m-coords').setAttribute('aria-checked', String(!!S.coords)); $('coordbox').hidden = !S.coords || !st.ov; }
+$('m-coords').onclick = () => { S.coords = !S.coords; save(); applyCoords(); setMenu(false); };
+$('m-grid').onclick = () => { S.grid = !S.grid; save(); applyGrid(); draw(); setMenu(false); };
+// ---------- Koordinaten kopieren ----------
+// UTMREF ist die erste Angabe, Dezimalgrad wie bei Google Maps die zweite. ⌘ C über der Karte kopiert den Punkt unter
+// dem Mauszeiger als Dezimalgrad; in der Infokarte kopiert ein Klick die jeweilige Angabe.
+const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
+async function copyText(t) {
+  try { if (API?.copy) await API.copy(t); else await navigator.clipboard.writeText(t); flash(`Kopiert: ${t}`); }
+  catch { flash('Kopieren hat nicht geklappt.'); }
+}
+let cursorLL = null, overMap = false;
+cv.addEventListener('pointerenter', () => { overMap = true; });
+cv.addEventListener('pointerleave', () => { overMap = false; });
+function copyCursor() { if (overMap && cursorLL) copyText(toGoogle(...cursorLL)); }
 /** Koordinaten unter dem Mauszeiger; die Stellenzahl folgt dem Maßstab (unter 1 m je Pixel fünf Ziffern je Achse). */
 function showCoords(x, y) {
   const [lat, lon] = st.proj.toLL((x - W / 2) / view.s + view.cx, (y - H / 2) / view.s + view.cy);
   const mpp = 1 / view.s, digits = mpp < 1 ? 5 : mpp < 10 ? 4 : mpp < 100 ? 3 : 2;
   const f = (v) => Math.abs(v).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  $('cdeg').textContent = `${f(lat)}° ${lat >= 0 ? 'N' : 'S'}, ${f(lon)}° ${lon >= 0 ? 'O' : 'W'}`;
-  $('cutm').textContent = 'UTMREF ' + toUTMREF(lat, lon, digits);
+  cursorLL = [lat, lon];
+  $('cutm').textContent = toUTMREF(lat, lon, digits);
+  $('cdeg').textContent = `${lat.toFixed(digits)}, ${lon.toFixed(digits)}`;
 }
 cv.addEventListener('pointermove', (e) => {
   const [x, y] = localXY(e);
@@ -687,8 +714,7 @@ function finishMeasure() {
 }
 $('meastake').onclick = () => { if (!measure) return; const P = measure.P; measure = null; updateMeasure(); createMark('linie', P); };
 $('measclear').onclick = () => { measure = null; updateMeasure(); };
-function applyGrid() { $('gridbtn').setAttribute('aria-pressed', String(!!S.grid)); }
-$('gridbtn').onclick = () => { S.grid = !S.grid; save(); applyGrid(); draw(); };
+function applyGrid() { $('m-grid').setAttribute('aria-checked', String(!!S.grid)); }
 cv.addEventListener('dblclick', (e) => {
   if (ui !== 'planen') return;
   if (draft && ['linie', 'pfeil', 'flaeche'].includes(draft.kind)) { finishDraft(); return; }
@@ -735,22 +761,24 @@ function symbolImage(id) { // Schwarzweiß macht drawMarks per Filter aus dem fa
   if (!im) { im = new Image(); im.onload = () => reqDraw(); im.src = `assets/zeichen/${key}.png`; symImg.set(key, im); }
   return im.complete && im.naturalWidth ? im : null;
 }
-const zbtn = (z) => `<button type="button" data-id="${z.id}" title="${esc(z.group)}: ${esc(z.name)}"><img src="assets/zeichen/farbe/${z.id}.png" alt="" loading="lazy">${esc(z.name)}<small>${esc(z.group)}</small></button>`;
+const zbtn = (z) => `<button type="button" data-id="${z.id}" title="${esc(z.group)}: ${esc(z.name)}"><img src="assets/zeichen/farbe/${z.id}.png" alt="" loading="lazy">${esc(z.name)}</button>`;
+// Gruppen als Abschnitte mit haftender Überschrift; „Zuletzt verwendet“ steht vorn. Die Auswahl oben springt nur an
+// den Abschnitt, die Suche blendet nicht passende Zeichen und leere Abschnitte aus. Die Höhe des Dialogs bleibt fest.
 function renderSymbolGrid() {
-  const q = $('zq').value.trim().toLowerCase(), g = $('zgroup').value;
-  const words = q.split(/\s+/).filter(Boolean);
-  const list = symbols.filter((z) => (!g || z.group === g) && words.every((w) => (z.name + ' ' + z.group).toLowerCase().includes(w)));
-  $('zcount').textContent = `${fmt(list.length)} ${list.length === 1 ? 'Zeichen' : 'Zeichen'}${g ? ' in „' + g + '“' : ''}`;
-  $('zgrid').innerHTML = list.map(zbtn).join('') || '<p class="muted">Kein Zeichen passt zur Suche.</p>';
-  const recent = (S.recentSymbols || []).map((id) => symbols.find((z) => z.id === id)).filter(Boolean);
-  $('zrecentwrap').hidden = !recent.length || !!q || !!g;
-  $('zrecent').innerHTML = recent.map(zbtn).join('');
+  const words = $('zq').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const match = (z) => words.every((w) => (z.name + ' ' + z.group).toLowerCase().includes(w));
+  const recent = words.length ? [] : (S.recentSymbols || []).map((id) => symbols.find((z) => z.id === id)).filter(Boolean);
+  const groups = new Map(); for (const z of symbols) if (match(z)) { if (!groups.has(z.group)) groups.set(z.group, []); groups.get(z.group).push(z); }
+  const sec = (id, title, list) => `<section class="zsec" data-g="${esc(id)}"><h3>${esc(title)}</h3><div class="zgrid">${list.map(zbtn).join('')}</div></section>`;
+  const html = (recent.length ? sec('', 'Zuletzt verwendet', recent) : '') + [...groups].map(([g, list]) => sec(g, `${g} (${list.length})`, list)).join('');
+  $('zlist').innerHTML = html || '<p class="zempty">Kein Zeichen passt zur Suche.</p>';
+  $('zgroup').innerHTML = '<option value="">Zu Gruppe springen …</option>' + [...groups.keys()].map((g) => `<option>${esc(g)}</option>`).join('');
+  $('zlist').scrollTop = 0;
 }
 /** Öffnet die Auswahl; target ≥ 0 ersetzt das Zeichen dieser Markierung, sonst wird danach eines gesetzt. */
 async function openSymbols(target) {
   if (!symbols) {
     try { symbols = (await (await fetch('assets/zeichen/index.json')).json()).symbols; } catch { alert('Die taktischen Zeichen ließen sich nicht laden.'); return; }
-    $('zgroup').innerHTML = '<option value="">Alle Gruppen</option>' + [...new Set(symbols.map((z) => z.group))].map((g) => `<option>${esc(g)}</option>`).join('');
   }
   symbolTarget = target; $('zq').value = ''; renderSymbolGrid(); $('zdlg').showModal(); $('zq').focus();
 }
@@ -766,8 +794,12 @@ function pickSymbol(id) {
   pendingSymbol = z; setTool('zeichen');
 }
 $('zq').addEventListener('input', renderSymbolGrid);
-$('zgroup').addEventListener('change', renderSymbolGrid);
-for (const el of ['zgrid', 'zrecent']) $(el).addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) pickSymbol(b.dataset.id); });
+$('zgroup').addEventListener('change', (e) => {
+  const sec = [...$('zlist').querySelectorAll('.zsec')].find((x) => x.dataset.g === e.target.value);
+  if (sec) $('zlist').scrollTo({ top: sec.offsetTop - $('zlist').offsetTop, behavior: 'smooth' });
+  e.target.value = '';
+});
+$('zlist').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) pickSymbol(b.dataset.id); });
 $('zclose').onclick = () => $('zdlg').close();
 function selectMark(i, focus) {
   st.msel = i;
@@ -784,7 +816,7 @@ function markChange(field, value, discrete) {
   m[field] = value;
   if (field === 'text') m.name = value.split('\n')[0] || 'Text';
   markEdited();
-  if (discrete) renderSide(); else renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true));
+  if (discrete) renderSide(); else renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true), deleteMark);
   draw();
 }
 
@@ -846,27 +878,30 @@ API?.onMenu((cmd) => {
   else if (cmd === 'saveAs') savePlanUI(true);
   else if (cmd === 'undo') { if (editable()) document.execCommand('undo'); else undo(); }
   else if (cmd === 'redo') { if (editable()) document.execCommand('redo'); else redo(); }
+  else if (cmd === 'copy') { if (editable() || String(getSelection())) document.execCommand('copy'); else copyCursor(); }
 });
 
 // ---------- Start: ohne vorbelegten Ort (ADR-0006) ----------
+// Ohne Region: Willkommensdialog über der abgedunkelten Oberfläche, mit einem klaren nächsten Schritt
+const welcome = $('welcome');
+welcome.addEventListener('cancel', (e) => e.preventDefault()); // bleibt, bis eine Region geladen ist
+$('welcomego').onclick = () => regionsUI.open();
 function startHint() {
-  const L = $('loading');
-  if (!regionsUI.regions().length) {
-    L.className = 'loading on failed welcome';
-    L.innerHTML = '<div><b>Willkommen bei der Absperrplanung.</b> Die App plant ohne Internet. Dafür braucht sie einmal die Kartendaten deiner Gegend, etwa den Regierungsbezirk Köln. Sie kommen von Geofabrik und liegen danach auf diesem Rechner; beim Planen geht kein Ort nach außen.<button type="button" class="primary small">Region laden</button></div>';
-    L.querySelector('button').onclick = () => regionsUI.open();
-  } else if (!center) { L.className = 'loading'; setPlacing(true); $('q').focus(); }
+  $('loading').className = 'loading';
+  if (!regionsUI.regions().length) { if (!welcome.open) welcome.showModal(); return; }
+  if (welcome.open) welcome.close();
+  if (!center) { setPlacing(true); $('q').focus(); }
 }
 async function regionsChanged() {
   cellCache.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
   await loadOverview(); applyCoords();
   const regs = regionsUI.regions();
-  $('q').disabled = !regs.length; $('searchform').querySelector('button').disabled = !regs.length;
-  $('q').placeholder = regs.length ? 'Adresse, Ort oder Koordinaten' : 'Zuerst eine Region laden';
+  renderSide(); // Suche erst mit einer Region
   if (!center) showSource(regs.length ? regionNames(regs.map((r) => r.id)) : '');
   if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
   else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub); // auch für eine geöffnete Planung, deren Region gerade geladen wurde
   else { $('loading').className = 'loading'; draw(); }
+  if (regs.length && welcome.open) welcome.close();
 }
 
 applyModeUI(); applyCoords(); applySealView(); applyGrid(); resize();
@@ -882,4 +917,3 @@ if (!API) {
   API.onChanged(() => regionsUI.refresh().then(regionsChanged));
 }
 document.fonts?.ready.then(draw);
-export { catColor };

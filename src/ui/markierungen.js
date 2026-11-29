@@ -2,15 +2,17 @@
 // Hier steht nur das Zeichnen; Änderungen meldet onChange(feld, wert), main.js übernimmt sie samt Rückgängig.
 import { PALETTE, colorById } from '../palette.js';
 import { KINDS, HAS_FILL } from '../marks.js';
-import { esc } from './seite.js';
+import { esc, TRASH } from './seite.js';
 
-export function renderMarkList(ul, marks, sel, onSelect) {
+export function renderMarkList(ul, marks, sel, onSelect, onDelete) {
   ul.innerHTML = '';
   if (!marks.length) { ul.innerHTML = '<li class="empty">Noch keine Markierungen. Die Werkzeuge dafür stehen links in der Karte.</li>'; return; }
   marks.forEach((m, i) => {
     const li = document.createElement('li'); li.tabIndex = 0; if (i === sel) li.className = 'sel';
     const icon = m.kind === 'zeichen' ? `<img class="msym" src="assets/zeichen/farbe/${esc(m.symbol)}.png" alt="">` : `<span class="mswatch" style="background:${colorById(m.color).color}"></span>`;
-    li.innerHTML = `${icon}<span class="mname">${esc(m.name || KINDS[m.kind])}<small>${KINDS[m.kind]}</small></span>`;
+    li.innerHTML = `${icon}<span class="mname">${esc(m.name || KINDS[m.kind])}<small>${KINDS[m.kind]}</small></span>`
+      + (onDelete ? `<button class="rowdel" type="button" aria-label="Markierung löschen" title="Löschen">${TRASH}</button>` : '');
+    li.querySelector('.rowdel')?.addEventListener('click', (e) => { e.stopPropagation(); onDelete(i); });
     li.addEventListener('click', () => onSelect(i));
     li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(i); } });
     ul.appendChild(li);
@@ -24,7 +26,7 @@ export function renderMarkEditor(el, m, { onChange, onDelete, onSymbol }) {
   if (!m) { el.innerHTML = ''; el.hidden = true; return; }
   el.hidden = false;
   if (m.kind === 'zeichen') {
-    el.innerHTML = `<h3>Taktisches Zeichen bearbeiten</h3>
+    el.innerHTML = `<h4>Taktisches Zeichen bearbeiten</h4>
       <div class="mfield zrow"><img class="zbig" src="assets/zeichen/farbe/${esc(m.symbol)}.png" alt=""><button type="button" class="btn" id="zchange">Anderes Zeichen …</button></div>
       <div class="mfield"><label for="mname">Name (steht unter dem Zeichen und in der Legende)</label><input id="mname" type="text" value="${esc(m.name)}"></div>
       <div class="mfield"><span class="mlabel">Größe</span>${seg('size', m.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']])}</div>
@@ -36,7 +38,7 @@ export function renderMarkEditor(el, m, { onChange, onDelete, onSymbol }) {
     return;
   }
   const isText = m.kind === 'text';
-  el.innerHTML = `<h3>${KINDS[m.kind]} bearbeiten</h3>
+  el.innerHTML = `<h4>${KINDS[m.kind]} bearbeiten</h4>
     <div class="mfield">${isText
       ? `<label for="mtext">Text</label><textarea id="mtext" rows="2">${esc(m.text)}</textarea>`
       : `<label for="mname">Name (steht an der Markierung und in der Legende)</label><input id="mname" type="text" value="${esc(m.name)}">`}</div>
