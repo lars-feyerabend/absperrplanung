@@ -209,7 +209,7 @@ export function openPrintWindow(o) {
             <div><span>UTMREF (WGS84)</span><b>${toUTMREF(p.lat, p.lon)}</b></div>
             <div><span>GPS / Google Maps</span><b class="sec">${toGoogle(p.lat, p.lon)}</b></div>
           </div>
-          <div class="cmap" data-i="${i}"><img alt="Handkarte Posten ${p.n}"></div>
+          <div class="cmap" data-i="${i}"></div>
           <div class="cfoot"><h3>Eingesetzte Kräfte</h3><div class="nlist" style="columns:${cols}">${nlist}</div></div>
         </div></section>`;
       }).join('');
@@ -269,7 +269,11 @@ ${cards}
         const i = +box.dataset.i, p = posts[i], r = box.getBoundingClientRect();
         const W = 1000, H = Math.max(400, Math.round(W * r.height / Math.max(1, r.width)));
         const v = { cx: p.x, cy: p.y, s: W / 340 }; // 340 m über die Breite des Felds
-        box.querySelector('img').src = renderToDataURL(data, v, W, H, { ...common, markScale: W / 186 / 4, focus: i, labelSize: 14, grid: o.gridFor?.(v, W, H), gridLeft: 0, gridTop: 0 }, 1.8);
+        // Das Bild entsteht erst hier, damit vorher kein leeres <img> im Feld steht
+        const img = w.document.createElement('img');
+        img.alt = `Handkarte Posten ${p.n}`;
+        img.src = renderToDataURL(data, v, W, H, { ...common, markScale: W / 186 / 4, focus: i, labelSize: 14, grid: o.gridFor?.(v, W, H), gridLeft: 0, gridTop: 0 }, 1.8);
+        box.appendChild(img);
       }
     });
   }).catch((e) => { w.document.body.textContent = 'Die Postenliste ließ sich nicht erstellen: ' + String(e.message || e); });
