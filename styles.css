@@ -292,3 +292,18 @@ canvas.moving{cursor:grabbing}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--panel)}
 .seg button{flex:1;border:0;background:none;color:var(--muted);font:500 .85rem "Barlow",sans-serif;padding:5px 4px;border-radius:6px;cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--thw);color:var(--on-thw)}
+.toolgroup #t-seal{grid-column:auto;width:40px}
+.zdlg{width:min(760px,calc(100vw - 32px))}
+.zdlg h3{margin:14px 0 6px}
+.zfilter{display:flex;gap:8px;margin-top:10px}
+.zfilter input{flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit}
+.zfilter select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit;max-width:260px}
+.zgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;max-height:46vh;overflow-y:auto}
+#zrecent{max-height:none;grid-auto-rows:auto}
+.zgrid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid transparent;border-radius:8px;background:none;color:var(--ink);font:500 .78rem/1.15 "Barlow",sans-serif;cursor:pointer;text-align:center}
+.zgrid button:hover,.zgrid button:focus-visible{background:var(--field);border-color:var(--line)}
+.zgrid img{width:48px;height:48px;object-fit:contain}
+.msym{width:22px;height:22px;object-fit:contain}
+.zrow{display:flex;align-items:center;gap:12px}
+.zbig{width:56px;height:56px;object-fit:contain;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px}
+.zgrid button small{color:var(--muted);font-weight:400;font-size:.72rem}

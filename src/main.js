@@ -17,7 +17,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false };
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false, recentSymbols: [] };
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
@@ -248,7 +248,7 @@ function renderSide() {
     renderHints($('hintline'), planHints());
     renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
     renderMarkList($('marks'), pl.marks, st.msel, (i) => selectMark(i, true));
-    renderMarkEditor($('markedit'), pl.marks[st.msel], { onChange: markChange, onDelete: () => deleteMark(st.msel) });
+    renderMarkEditor($('markedit'), pl.marks[st.msel], { onChange: markChange, onDelete: () => deleteMark(st.msel), onSymbol: () => openSymbols(st.msel) });
   }
   $('plantools').hidden = ui !== 'planen';
   options.counts(shown());
@@ -338,7 +338,7 @@ function draw() {
   const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
   renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center,
     sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null,
-    marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft });
+    marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft, symbolImage });
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
@@ -432,8 +432,9 @@ const TOOL_HINT = {
   kreis: 'Mittelpunkt klicken, dann einen Punkt auf dem Rand.',
   text: 'Auf die Karte klicken, wo der Text stehen soll.',
 };
+const toolHint = (t) => (t === 'zeichen' ? `Auf die Karte klicken, um „${pendingSymbol?.name || 'Zeichen'}“ zu setzen. Esc beendet.` : TOOL_HINT[t]);
 function updateHintbar() {
-  const t = ui === 'planen' && TOOL_HINT[tool];
+  const t = ui === 'planen' && toolHint(tool);
   $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : t || '';
   $('placebar').classList.toggle('on', !!(placing || t)); cv.classList.toggle('place', !!(placing || t));
 }
@@ -460,7 +461,7 @@ document.addEventListener('keydown', (e) => {
 // werden sie freie Posten ohne Sperrwirkung. Jede Änderung prüft die Lücken neu. Rückgängig und Wiederholen halten
 // Momentaufnahmen in der Speicherform (toPlanPosts), dieselbe, die später in die Datei geht.
 let tool = 'select';
-const DRAW = new Set(['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']);
+const DRAW = new Set(['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text', 'zeichen']);
 const hist = createHistory();
 function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, marks: pl.marks, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
 function restore(sn) {
@@ -484,11 +485,13 @@ function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl
 function setTool(t) {
   tool = t;
   for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post'], ...[...DRAW].map((k) => ['t-' + k, k])]) $(id).setAttribute('aria-pressed', String(tool === v));
+  if (tool !== 'zeichen') pendingSymbol = null;
   if (draft && draft.kind !== tool) { draft = null; draw(); }
   updateHintbar();
 }
 $('t-select').onclick = () => setTool('select');
 for (const k of ['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text']) $('t-' + k).onclick = () => setTool(tool === k ? 'select' : k);
+$('t-zeichen').onclick = () => (tool === 'zeichen' ? setTool('select') : openSymbols(-1));
 $('t-post').onclick = $('ptpost').onclick = () => setTool(tool === 'post' ? 'select' : 'post');
 $('undo').onclick = undo; $('redo').onclick = redo;
 function applySealView() { $('t-seal').setAttribute('aria-pressed', String(!!S.sealView)); }
@@ -631,6 +634,7 @@ cv.addEventListener('dblclick', (e) => {
 // ---------- Markierungen (ADR-0007) ----------
 function drawTap(wx, wy) {
   if (tool === 'text') { createMark('text', [[wx, wy]]); return; }
+  if (tool === 'zeichen') { if (pendingSymbol) createMark('zeichen', [[wx, wy]], 0, pendingSymbol); return; }
   if (!draft) draft = { kind: tool, P: [] };
   draft.P.push([wx, wy]);
   if ((tool === 'rechteck' || tool === 'kreis') && draft.P.length === 2) finishDraft(); else draw();
@@ -644,14 +648,59 @@ function finishDraft() {
   if (d.kind === 'kreis') createMark('kreis', [P[0]], Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]));
   else createMark(d.kind, d.kind === 'rechteck' ? P.slice(0, 2) : P);
 }
-function createMark(kind, P, r = 0) {
+function createMark(kind, P, r = 0, symbol = null) {
   record();
   const n = pl.marks.filter((m) => m.kind === kind).length + 1;
-  pl.marks.push(newMark(kind, P.map(([x, y]) => st.proj.toLL(x, y)), { id: newId('m'), n, r: Math.round(r) }));
+  pl.marks.push(newMark(kind, P.map(([x, y]) => st.proj.toLL(x, y)), { id: newId('m'), n, r: Math.round(r), symbol }));
   markEdited(); setTool('select'); selectMark(pl.marks.length - 1);
   if (kind === 'text') setTimeout(() => { const t = $('mtext'); if (t) { t.focus(); t.select(); } }, 0);
 }
 function markEdited() { /* Platz für „ungespeicherte Änderungen“ (Schritt 7) */ }
+
+// ---------- Taktische Zeichen (ADR-0007) ----------
+// Die Zeichen liegen als PNG in assets/zeichen/ (tools/zeichen-import.mjs), farbig und als Druckfassung. Bilder werden
+// beim ersten Zeichnen geladen; ist eines fertig, zeichnet die Karte neu.
+let symbols = null, pendingSymbol = null, symbolTarget = -1;
+const symImg = new Map();
+function symbolImage(id, gray) {
+  const key = (gray ? 'druck/' : 'farbe/') + id; let im = symImg.get(key);
+  if (!im) { im = new Image(); im.onload = () => reqDraw(); im.src = `assets/zeichen/${key}.png`; symImg.set(key, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+const zbtn = (z) => `<button type="button" data-id="${z.id}" title="${esc(z.group)}: ${esc(z.name)}"><img src="assets/zeichen/farbe/${z.id}.png" alt="" loading="lazy">${esc(z.name)}<small>${esc(z.group)}</small></button>`;
+function renderSymbolGrid() {
+  const q = $('zq').value.trim().toLowerCase(), g = $('zgroup').value;
+  const words = q.split(/\s+/).filter(Boolean);
+  const list = symbols.filter((z) => (!g || z.group === g) && words.every((w) => (z.name + ' ' + z.group).toLowerCase().includes(w)));
+  $('zcount').textContent = `${fmt(list.length)} ${list.length === 1 ? 'Zeichen' : 'Zeichen'}${g ? ' in „' + g + '“' : ''}`;
+  $('zgrid').innerHTML = list.map(zbtn).join('') || '<p class="muted">Kein Zeichen passt zur Suche.</p>';
+  const recent = (S.recentSymbols || []).map((id) => symbols.find((z) => z.id === id)).filter(Boolean);
+  $('zrecentwrap').hidden = !recent.length || !!q || !!g;
+  $('zrecent').innerHTML = recent.map(zbtn).join('');
+}
+/** Öffnet die Auswahl; target ≥ 0 ersetzt das Zeichen dieser Markierung, sonst wird danach eines gesetzt. */
+async function openSymbols(target) {
+  if (!symbols) {
+    try { symbols = (await (await fetch('assets/zeichen/index.json')).json()).symbols; } catch { alert('Die taktischen Zeichen ließen sich nicht laden.'); return; }
+    $('zgroup').innerHTML = '<option value="">Alle Gruppen</option>' + [...new Set(symbols.map((z) => z.group))].map((g) => `<option>${esc(g)}</option>`).join('');
+  }
+  symbolTarget = target; $('zq').value = ''; renderSymbolGrid(); $('zdlg').showModal(); $('zq').focus();
+}
+function pickSymbol(id) {
+  const z = symbols.find((x) => x.id === id); if (!z) return;
+  $('zdlg').close();
+  S.recentSymbols = [id, ...(S.recentSymbols || []).filter((x) => x !== id)].slice(0, 12); save();
+  const m = pl.marks[symbolTarget];
+  if (symbolTarget >= 0 && m?.kind === 'zeichen') {
+    record(); const wasDefault = !m.name || symbols.some((x) => x.id === m.symbol && x.name === m.name);
+    m.symbol = id; if (wasDefault) m.name = z.name; markEdited(); renderSide(); draw(); return;
+  }
+  pendingSymbol = z; setTool('zeichen');
+}
+$('zq').addEventListener('input', renderSymbolGrid);
+$('zgroup').addEventListener('change', renderSymbolGrid);
+for (const el of ['zgrid', 'zrecent']) $(el).addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) pickSymbol(b.dataset.id); });
+$('zclose').onclick = () => $('zdlg').close();
 function selectMark(i, focus) {
   st.msel = i;
   if (i >= 0) { st.sel = -1; hideInfo(); }

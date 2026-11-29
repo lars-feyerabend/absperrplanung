@@ -9,8 +9,8 @@ import * as regions from './regions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..');
 const ORIGIN = 'app://absperrplanung';
-const SERVE = ['index.html', 'styles.css', 'src/', 'fonts/']; // nur diese Teile des Projekts liefert app:// aus
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
+const SERVE = ['index.html', 'styles.css', 'src/', 'fonts/', 'assets/']; // nur diese Teile des Projekts liefert app:// aus
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json; charset=utf-8' };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
 const LICENSE_URL = 'https://www.openstreetmap.org/copyright'; // einzige Adresse, die der Browser des Systems öffnen darf
 const DEV = !app.isPackaged;

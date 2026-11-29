@@ -7,6 +7,7 @@ Die Absperrplanung selbst steht unter der EUPL-1.2 (Datei `LICENSE`). Diese Best
 | osmium-tool | Filtern der Kartendaten und Einspielen der Änderungsdateien (wird den fertigen Builds als eigenes Programm beigelegt und von der App nur aufgerufen) | GNU GPL Version 3 | https://github.com/osmcode/osmium-tool (Copyright Jochen Topf) |
 | Barlow, Barlow Condensed | Schriften der Oberfläche und des Ausdrucks (`fonts/`) | SIL Open Font License 1.1 (`fonts/OFL.txt`) | https://github.com/jpt/barlow |
 | Electron | Hülle der Desktop-App | MIT (`node_modules/electron/dist/LICENSE`) | https://github.com/electron/electron |
+| Taktische Zeichen | Zeichen für Markierungen in Karte und Ausdruck (`assets/zeichen/`, 996 Zeichen als PNG mit 256 Pixeln, farbig und als Druckfassung, aus `release.zip` von v2.0.1, unverändert, nur umbenannt) | gemeinfrei, CC0 1.0 (die fertigen Zeichen; der Code des Projekts steht unter CC BY 4.0, die Beschriftung der Zeichen ist in Roboto Slab Bold gesetzt, Apache 2.0) | https://github.com/jonas-koeritz/Taktische-Zeichen (Jonas Köritz und Mitwirkende) |
 | Chromium und weitere Bestandteile von Electron | Darstellung der Oberfläche | verschiedene, aufgeführt in `LICENSES.chromium.html` im Electron-Paket | https://www.chromium.org |
 
 ## Kartendaten

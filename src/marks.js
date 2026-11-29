@@ -2,12 +2,15 @@
 // und Länge, gezeichnet und getroffen in Metern der lokalen Projektion. Bildschirm und Druck nutzen dasselbe Zeichnen.
 import { colorById, inkOf, fillPattern } from './palette.js';
 
-export const KINDS = { linie: 'Linie', pfeil: 'Pfeil', flaeche: 'Fläche', rechteck: 'Rechteck', kreis: 'Kreis', text: 'Text' };
+export const KINDS = { linie: 'Linie', pfeil: 'Pfeil', flaeche: 'Fläche', rechteck: 'Rechteck', kreis: 'Kreis', text: 'Text', zeichen: 'Taktisches Zeichen' };
+// Taktische Zeichen haben eine feste Größe auf Bildschirm und Papier (ADR-0007), in drei Stufen, in Pixeln
+export const SYMBOL_PX = { s: 28, m: 40, l: 56 };
 export const HAS_FILL = new Set(['flaeche', 'rechteck', 'kreis']);
 const LINE_W = 3, HEAD = 14, HANDLE = 5;
 
 /** Neue Markierung; pts in Breite und Länge, r in Metern (nur Kreis). */
-export function newMark(kind, pts, { id, n = 1, r = 0, text = '' } = {}) {
+export function newMark(kind, pts, { id, n = 1, r = 0, text = '', symbol = null } = {}) {
+  if (kind === 'zeichen') return { id, kind, name: symbol?.name || 'Zeichen', symbol: symbol?.id, size: 'm', color: 'schwarz', fill: 'keine', line: 'voll', pts, r: 0, text: '' };
   return {
     id, kind, name: kind === 'text' ? (text || 'Text') : `${KINDS[kind]} ${n}`,
     color: kind === 'text' ? 'schwarz' : 'rot', fill: HAS_FILL.has(kind) ? 'transparent' : 'keine', line: 'voll',
@@ -25,22 +28,30 @@ const outline = (pm) => (pm.m.kind === 'rechteck' ? rectOf(pm.P) : pm.P);
 function hexA(c, a) { return `rgba(${parseInt(c.substr(1, 2), 16)},${parseInt(c.substr(3, 2), 16)},${parseInt(c.substr(5, 2), 16)},${a})`; }
 
 /**
- * Zeichnet Markierungen. opts: { sel (Index), gray (Schwarzweiß), labels, draft: { kind, P, cursor }, scale }
+ * Zeichnet Markierungen. opts: { sel (Index), gray (Schwarzweiß), labels, draft: { kind, P, cursor }, scale,
+ *   symbolImage(id, gray): geladenes Bild eines taktischen Zeichens oder null }
  * sx, sy rechnen Meter in Bildschirmpunkte um, s ist Pixel je Meter. scale vergrößert Strichstärken und Schrift (Druck).
  */
 export function drawMarks(ctx, list, sx, sy, s, opts = {}) {
   const k = opts.scale || 1;
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  list.forEach((pm, i) => drawOne(ctx, pm, sx, sy, s, k, opts.gray, i === opts.sel));
+  list.forEach((pm, i) => drawOne(ctx, pm, sx, sy, s, k, opts.gray, i === opts.sel, opts.symbolImage));
   if (opts.labels !== false) list.forEach((pm) => { if (pm.m.kind !== 'text') label(ctx, pm, sx, sy, s, k, opts.gray); });
   if (opts.draft) drawDraft(ctx, opts.draft, sx, sy, s);
   if (opts.sel >= 0 && list[opts.sel]) handlesOf(list[opts.sel]).forEach(([x, y]) => { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#14213D'; ctx.lineWidth = 1.5; ctx.fillRect(sx(x) - HANDLE, sy(y) - HANDLE, HANDLE * 2, HANDLE * 2); ctx.strokeRect(sx(x) - HANDLE, sy(y) - HANDLE, HANDLE * 2, HANDLE * 2); });
   ctx.restore();
 }
 
-function drawOne(ctx, pm, sx, sy, s, k, gray, sel) {
+function drawOne(ctx, pm, sx, sy, s, k, gray, sel, symbolImage) {
   const m = pm.m, ink = inkOf(m.color, gray), P = pm.P;
   if (!P.length) return;
+  if (m.kind === 'zeichen') {
+    const z = SYMBOL_PX[m.size || 'm'] * k, x = sx(P[0][0]), y = sy(P[0][1]), img = symbolImage?.(m.symbol, gray);
+    if (img) ctx.drawImage(img, x - z / 2, y - z / 2, z, z);
+    else { ctx.strokeStyle = '#8A909C'; ctx.lineWidth = 1.5; ctx.strokeRect(x - z / 2, y - z / 2, z, z); }
+    if (sel) { ctx.strokeStyle = '#14213D'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.strokeRect(x - z / 2 - 3, y - z / 2 - 3, z + 6, z + 6); ctx.setLineDash([]); }
+    return;
+  }
   ctx.setLineDash(m.line === 'gestrichelt' ? [9 * k, 6 * k] : []);
   ctx.lineWidth = (sel ? LINE_W + 1.5 : LINE_W) * k; ctx.strokeStyle = ink;
   if (m.kind === 'text') {
@@ -81,6 +92,12 @@ export function labelPoint(pm) {
 function label(ctx, pm, sx, sy, s, k, gray) {
   if (!pm.m.name) return;
   const [x, y] = labelPoint(pm);
+  if (pm.m.kind === 'zeichen') { // Name unter dem Zeichen
+    const yy = sy(y) + SYMBOL_PX[pm.m.size || 'm'] * k / 2 + 9 * k;
+    ctx.font = `600 ${11 * k}px "Barlow",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), yy); ctx.fillStyle = '#14213D'; ctx.fillText(pm.m.name, sx(x), yy);
+    return;
+  }
   ctx.font = `600 ${12 * k}px "Barlow",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3.5 * k; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));
   ctx.fillStyle = inkOf(pm.m.color, gray); ctx.fillText(pm.m.name, sx(x), sy(y) - (pm.m.kind === 'kreis' ? 0 : 12 * k));
@@ -112,6 +129,7 @@ export function hitMark(list, wx, wy, tol) {
   for (let i = list.length - 1; i >= 0; i--) {
     const pm = list[i], m = pm.m, P = pm.P;
     if (m.kind === 'text') { if (Math.abs(wx - P[0][0]) < tol * 4 && Math.abs(wy - P[0][1]) < tol * 1.6) return i; continue; }
+    if (m.kind === 'zeichen') { const h = SYMBOL_PX[m.size || 'm'] / 2 * tol / 8; if (Math.abs(wx - P[0][0]) < h && Math.abs(wy - P[0][1]) < h) return i; continue; } // tol entspricht 8 Pixeln
     if (m.kind === 'kreis') { const d = Math.hypot(wx - P[0][0], wy - P[0][1]); if (Math.abs(d - pm.r) < tol || (m.fill !== 'keine' && d < pm.r)) return i; continue; }
     const O = outline(pm), closed = HAS_FILL.has(m.kind);
     for (let j = 0; j + 1 < O.length + (closed ? 1 : 0); j++) if (segDist(wx, wy, O[j], O[(j + 1) % O.length]) < tol) return i;
@@ -121,6 +139,7 @@ export function hitMark(list, wx, wy, tol) {
 }
 /** Anfasser einer Markierung in Metern: Eckpunkte; beim Kreis Mittelpunkt und Rand, beim Text der Ankerpunkt. */
 export function handlesOf(pm) {
+  if (pm.m.kind === 'zeichen') return [];
   if (pm.m.kind === 'kreis') return [pm.P[0], [pm.P[0][0] + pm.r, pm.P[0][1]]];
   return pm.P;
 }
@@ -146,4 +165,4 @@ export function insertVertex(m, pm, wx, wy, tol, proj) {
   return false;
 }
 /** Kleinste Punktzahl je Art, damit eine Markierung gültig ist. */
-export const MIN_PTS = { linie: 2, pfeil: 2, flaeche: 3, rechteck: 2, kreis: 2, text: 1 };
+export const MIN_PTS = { linie: 2, pfeil: 2, flaeche: 3, rechteck: 2, kreis: 2, text: 1, zeichen: 1 };
