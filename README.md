@@ -13,10 +13,29 @@ Ermittelt für einen beliebigen Mittelpunkt und Radius, an welchen Stellen Wege 
    - **Linux:** Die Datei ausführbar machen und starten.
    Bilder dieser Schritte kommen mit dem ersten Release dazu.
 3. **Region laden:** Beim ersten Start bittet die App, eine Region zu laden. Im Dialog „Regionen“ eine Region wählen, etwa Deutschland › Nordrhein-Westfalen › Regierungsbezirk Köln, und „Laden“ drücken. Die App lädt den Auszug von Geofabrik (Köln: 226 MB) und bereitet ihn auf (etwa eine Minute). Auf dem Rechner bleiben dafür rund 350 MB je Regierungsbezirk.
-4. **Planen:** Adresse, Ort oder Koordinaten suchen oder in der Übersichtskarte einen Punkt setzen. Koordinaten gehen als Dezimalgrad wie bei Google Maps („50.757389, 6.159270“) oder als UTMREF („32U LB 12345 67890“). Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht und nennt die Region, die fehlt (ADR-0006).
-5. **Aktualisieren:** Im Dialog „Regionen“ bei der Region „Aktualisieren“ drücken. Die App lädt nur die täglichen Änderungsdateien (Köln etwa 0,15 MB je Tag) und baut das Paket neu auf.
+4. **Ort wählen:** Adresse, Ort oder Koordinaten oben suchen oder in der Übersichtskarte einen Punkt setzen. Koordinaten gehen als Dezimalgrad wie bei Google Maps („50.757389, 6.159270“) oder als UTMREF („32U LB 12345 67890“). Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht und nennt die Region, die fehlt (ADR-0006).
+5. **Abschätzen oder gleich planen:** „Abschätzen“ zeigt Posten und Kräfte für einen Radius oder den Radius für vorhandene Kräfte, mit Diagramm und Vorschau in der Karte; „Radius übernehmen“ beginnt die Planung. „Ohne Abschätzung planen“ nimmt den Radius aus der Kopfleiste.
+6. **Planen:** Posten verschieben, löschen oder von Hand setzen, Markierungen und taktische Zeichen einzeichnen, messen (siehe „Planen von Hand“). Offene Zugänge zeigt die App rot.
+7. **Ausdruck:** „Postenliste erzeugen …“ öffnet die Druckansicht mit Lageübersicht, Postenliste und auf Wunsch Handkarten, farbig oder für Schwarzweiß.
+8. **Aktualisieren:** Im Dialog „Regionen“ bei der Region „Aktualisieren“ drücken. Die App lädt nur die täglichen Änderungsdateien (Köln etwa 0,15 MB je Tag) und baut das Paket neu auf.
 
-Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mittelpunkt. Nach dem Schließen ist kein Einsatzort mehr auf dem Gerät gespeichert.
+Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mittelpunkt. Nach dem Schließen ist kein Einsatzort mehr auf dem Gerät gespeichert, außer in einer Planungsdatei, die man selbst gespeichert hat.
+
+## Planen von Hand
+
+Die Werkzeuge stehen links in der Karte, sobald die Planung läuft (ADR-0007):
+
+- **Auswählen:** Klick wählt einen Posten oder eine Markierung, Ziehen verschiebt, Entf löscht, Esc hebt die Auswahl auf. Bei Markierungen verändern die Anfasser die Form; ein Doppelklick auf eine Kante fügt einen Eckpunkt ein.
+- **Posten setzen:** Ein Klick setzt einen Posten. Er rastet am nächsten Kreuzungsbereich (bis 12 m) oder Weg (bis 15 m) ein; weiter weg wird er ein freier Posten ohne Sperrwirkung (grau).
+- **Linie, Pfeil, Fläche:** Punkte klicken, Doppelklick oder Eingabe beendet. **Rechteck, Kreis:** zwei Klicks. **Text:** ein Klick. Name, Farbe (acht Farben), Füllung und Linienart stehen im Seitenbereich; der Name erscheint an der Markierung und in der Legende.
+- **Taktisches Zeichen:** Auswahl aus 996 Zeichen mit Suche und Gruppen, dann ein Klick in die Karte. Drei Größen, Name darunter.
+- **Messen:** Punkte klicken, Teilstrecken und Summe erscheinen; „Als Linie übernehmen“ macht daraus eine Markierung.
+- **Gesperrter Bereich:** färbt die Wege innerhalb der Linie blau und die Wege nach außen rot. Offene Zugänge stehen rot mit Ausrufezeichen in der Karte; „Zeigen“ in der Hinweiszeile springt hin.
+- **UTMREF-Gitter** und **Koordinaten unter dem Mauszeiger** lassen sich in der Leiste ein- und ausschalten.
+
+Rückgängig und Wiederholen gehen über ⌘ Z und ⇧ ⌘ Z oder die Pfeile im Seitenbereich. „Neu berechnen“ ersetzt alle Posten, lässt Markierungen aber stehen.
+
+**Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel.
 
 ## Selbst bauen und entwickeln
 
@@ -41,12 +60,12 @@ npm run region -- --pbf koeln-regbez-latest.osm.pbf --out paket-koeln
 ### Tests
 
 ```bash
-npm test                        # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader und Suche
+npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader und Suche
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 ```
 
-`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, das Druckfenster mit Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test braucht macOS und läuft in Claude Code nur außerhalb der Sandbox.
+`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test braucht macOS und läuft in Claude Code nur außerhalb der Sandbox.
 
 ## Externe Dienste
 
@@ -90,7 +109,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 
 ## Aufbau
 
-- `electron/main.mjs` Hauptprozess: Fenster, Protokoll `app://`, Netzsperre, Druckfenster
+- `electron/main.mjs` Hauptprozess: Fenster, Menü, Protokoll `app://`, Netzsperre, Druckfenster, Planung als Datei
 - `electron/preload.cjs` Schnittstelle `window.absperr` zwischen Oberfläche und Hauptprozess
 - `electron/regions.mjs` Regionen: Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
 - `electron/worker.mjs` Hintergrundprozess für osmium und den Aufbau
@@ -100,12 +119,17 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 - `src/search.js` Offline-Suche nach Adresse, Straße, Ort und Einrichtung
 - `src/coverage.js` Umrisse der Regionen, Prüfung des Umkreises
 - `src/osm.js` Projektion in lokale Meter, Aufbereitung der OSM-Elemente
-- `src/plan.js` Wegenetz, Minimalschnitt, Postenbildung
+- `src/plan.js` Wegenetz, Minimalschnitt, Postenbildung, Einrasten (`postAt`), Lücken-Prüfung (`seal`), Speicherform der Posten
+- `src/planung.js` Planungszustand, Rückgängig, Dateiformat
+- `src/marks.js` Markierungen: Zeichnen, Treffer, Anfasser, Messen; `src/palette.js` Farben mit Graustufen-Ersatz
+- `src/grid.js` UTMREF-Gitter
 - `src/describe.js` Ortsbeschreibung (Straße, Hausnummer, Bezug zur Kreuzung)
 - `src/coords.js` Google-Maps-Format, UTMREF hin und zurück, Erkennen von Koordinaten
 - `src/render.js` Kartendarstellung auf Canvas, mit Übersichtsebene
-- `src/print.js` Druckansicht mit Postenliste und Handkarten
+- `src/print.js` Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
 - `src/regions-ui.js` Dialog „Regionen“
-- `src/main.js` Oberfläche
+- `src/ui/` Seitenbereich, Dialog „Optionen“, Markierungen im Seitenbereich
+- `src/main.js` Oberfläche: Modi, Karte, Werkzeuge, Datei, Druckstart
+- `tools/zeichen-import.mjs` liest die taktischen Zeichen ein (`assets/zeichen/`)
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.

@@ -17,7 +17,10 @@ electron/regions.mjs    Regionen: Geofabrik-Verzeichnis, Laden, Aktualisieren, L
 electron/worker.mjs     Hintergrundprozess für osmium und den Aufbau
 tools/region-build.mjs  baut das Regionspaket (Zellen, Übersicht, Suchindex) aus einem Auszug
 index.html, styles.css  Oberfläche (eine Seite, ES-Module ohne Build)
-src/main.js             Oberfläche, Karte, Bedienung, Start ohne Ort
+src/main.js             Oberfläche, Modi, Karte, Werkzeuge, Datei, Druckstart (ADR-0007)
+src/ui/                 Seitenbereich, Dialog „Optionen“, Markierungen im Seitenbereich
+src/planung.js          Planungszustand, Rückgängig, Dateiformat
+src/marks.js            Markierungen und Messen; src/palette.js Farben mit Graustufen-Ersatz; src/grid.js UTMREF-Gitter
 src/regions-ui.js       Dialog „Regionen“
 src/region.js           Daten um einen Mittelpunkt aus den Zellen; src/regionformat.js Zeilenformat
 src/search.js           Offline-Suche; src/coverage.js Abdeckung durch die Regionsumrisse
@@ -26,7 +29,8 @@ src/plan.js             Wegenetz, Minimalschnitt (Dinic), Postenbildung
 src/describe.js         Ortsbeschreibung je Posten
 src/coords.js           Google-Maps-Format, UTMREF hin und zurück, Erkennen von Koordinaten
 src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersichtsebene)
-src/print.js            Druckansicht mit Postenliste und Handkarten
+src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
+tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
 fonts/                  Barlow und Barlow Condensed, lokal (SIL OFL 1.1)
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md

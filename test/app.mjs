@@ -1,5 +1,6 @@
-// Prüft die Electron-App von außen (ADR-0005, ADR-0006): Start ohne Region, Auszug übernehmen, Übersicht,
-// Suche, Posten, Sperre am Regionsrand, Koordinaten, Druckfenster und Netz.
+// Prüft die Electron-App von außen (ADR-0005, ADR-0006, ADR-0007): Start ohne Region, Auszug übernehmen, Übersicht,
+// Suche, Posten, Sperre am Regionsrand, Koordinaten, Planung von Hand (Löschen, Lücke, Setzen, Overlay), Markierungen,
+// taktische Zeichen, Speichern und Öffnen als Datei ohne Spur im Datenordner, Druckfenster und Netz.
 //
 // Aufruf: REGION_PBF=<auszug.osm.pbf> npm run test:app
 //   Neben dem Auszug muss sein Umriss liegen (koeln-regbez-latest.osm.pbf → koeln-regbez.poly).
@@ -22,7 +23,9 @@ const PORT = 9335;
 // Läuft schon eine App auf dem Port (etwa von einem abgebrochenen Lauf), würde der Test sie statt der neuen prüfen
 if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`Port ${PORT} ist belegt; eine ältere Test-Instanz läuft noch. Bitte beenden.`); process.exit(2); }
 const userData = mkdtempSync(join(tmpdir(), 'absperr-test-'));
-const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore' });
+// Planungsdatei außerhalb des Datenordners; ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge
+const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-')), PLANFILE = join(planDir, 'test.absperrplanung');
+const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore', env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE } });
 // Die App immer beenden, auch wenn der Test abbricht
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
 process.on('exit', cleanup); process.on('uncaughtException', (e) => { console.error(e); cleanup(); process.exit(1); });
@@ -50,11 +53,22 @@ async function connect() {
 const target = await connect();
 const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r));
 let id = 0; const pend = new Map(), errors = [];
-ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description); if (pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); } });
+ws.addEventListener('message', (m) => {
+  const d = JSON.parse(m.data);
+  if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description);
+  if (d.method === 'Page.javascriptDialogOpening') ws.send(JSON.stringify({ id: ++id, method: 'Page.handleJavaScriptDialog', params: { accept: true } })); // Rückfragen bestätigen
+  if (pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); }
+});
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result?.result?.value; };
 const until = (cond, ms = 15000) => ev(`await (async () => { for (let i = 0; i < ${ms / 100}; i++) { if (${cond}) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`);
-await send('Runtime.enable');
+await send('Runtime.enable'); await send('Page.enable');
+const click = async (x, y, n = 1) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); };
+const key = async (k, code, vk, mods = 0) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }); };
+const sumText = () => ev(`document.getElementById('sum').textContent`);
+const markNames = () => ev(`[...document.querySelectorAll('#marks li .mname')].map((m) => m.firstChild.textContent)`);
+// Mitte des sichtbaren Kartenteils, dorthin springen „Zeigen“ und die Auswahl aus der Liste
+const visMid = () => ev(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.left + (104 + r.width - 384 - 12) / 2, y: r.top + r.height / 2 }; })()`);
 await until(`document.readyState === 'complete'`);
 await sleep(800);
 
@@ -106,9 +120,45 @@ await until(`document.getElementById('nposts').textContent === '${posts}' && doc
 await ev(`(document.getElementById('take').click(), 1)`);
 await until(`document.getElementById('ph-planen').classList.contains('on')`);
 ok(await ev(`document.getElementById('posts').children.length === ${posts} && document.getElementById('sum').textContent.includes('alle Zugänge gesperrt')`), `Radius übernommen: ${await ev(`document.getElementById('sum').textContent`)}`);
+
+// Planung von Hand (ADR-0007): Posten löschen öffnet eine Lücke, ein Posten von Hand an der Lücke schließt sie
+await ev(`(document.querySelectorAll('#posts li')[2].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(300);
+ok((await sumText()).includes('offen') && (await ev(`document.getElementById('hintline').textContent`)).includes('nicht gesperrt'), `Posten gelöscht, Lücke gemeldet: ${await sumText()}`);
+await ev(`([...document.querySelectorAll('#hintline button')].find((b) => b.textContent === 'Zeigen').click(), document.getElementById('t-seal').click(), document.getElementById('t-post').click(), 1)`);
+let mid = await visMid(); await click(mid.x, mid.y); await sleep(400); await key('Escape', 'Escape', 27); await key('Escape', 'Escape', 27); // Werkzeug beenden, Auswahl aufheben
+ok((await sumText()).includes('alle Zugänge gesperrt') && await ev(`[...document.querySelectorAll('#posts li')].some((l) => l.innerText.includes('von Hand'))`), `Posten von Hand an der Lücke: ${await sumText()}`);
+ok(await ev(`document.getElementById('t-seal').getAttribute('aria-pressed') === 'true'`), 'Overlay „Gesperrter Bereich“ eingeschaltet');
+const nPosts = await ev(`document.querySelectorAll('#posts li').length`);
+
+// Markierung und taktisches Zeichen über die Werkzeuge
+const mr = await ev(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
+const at = (fx, fy) => [mr.l + mr.w * fx, mr.t + mr.h * fy];
+await ev(`(document.getElementById('t-flaeche').click(), 1)`);
+for (const [fx, fy] of [[0.3, 0.55], [0.45, 0.5], [0.45, 0.7]]) await click(...at(fx, fy));
+await key('Enter', 'Enter', 13);
+await ev(`(() => { const i = document.getElementById('mname'); i.value = 'Bereitstellungsraum'; i.dispatchEvent(new Event('input')); return 1; })()`);
+await ev(`(document.getElementById('t-zeichen').click(), 1)`); await until(`document.querySelectorAll('#zgrid button').length > 100`);
+const nSym = await ev(`document.querySelectorAll('#zgrid button').length`);
+await ev(`(() => { const q = document.getElementById('zq'); q.value = 'Zugtrupp'; q.dispatchEvent(new Event('input')); return 1; })()`); await sleep(300);
+await ev(`(document.querySelector('#zgrid button').click(), 1)`); await click(...at(0.35, 0.8)); await sleep(500);
+const names = await markNames();
+ok(names.includes('Bereitstellungsraum') && names.includes('Zugtrupp'), `Markierungen angelegt (${names.join(', ')}), ${nSym} Zeichen in der Auswahl`);
+
+// Speichern und Öffnen als Datei
+await ev(`(document.getElementById('savebtn').click(), 1)`); await until(`document.getElementById('flash').textContent.includes('Gespeichert')`);
+const file = existsSync(PLANFILE) ? JSON.parse(readFileSync(PLANFILE, 'utf8')) : null;
+ok(file && file.app === 'absperrplanung' && file.posts.length === nPosts && file.marks.length === 2, `Planung gespeichert: ${file ? `${file.posts.length} Posten, ${file.marks.length} Markierungen` : 'keine Datei'}`);
+await ev(`(document.querySelectorAll('#marks li')[0].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(200);
+ok((await ev('document.title')).startsWith('•'), `Ungespeicherte Änderung im Fenstertitel: ${await ev('document.title')}`);
+await ev(`(document.getElementById('openbtn').click(), 1)`);
+await until(`document.getElementById('flash').textContent.includes('geöffnet') && document.getElementById('ph-planen').classList.contains('on')`, 20000);
+ok((await markNames()).length === 2 && await ev(`document.querySelectorAll('#posts li').length`) === nPosts && (await sumText()).includes('alle Zugänge gesperrt') && !(await ev('document.title')).startsWith('•'), `Planung wieder geöffnet: ${await sumText()}, ${(await markNames()).join(', ')}`);
+const grepNo = (args) => { try { return execFileSync('grep', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } };
+const traces = grepNo( ['-rl', '--exclude-dir=regionen', '-e', 'Eckenerstra', '-e', file ? String(file.center.lat).slice(0, 7) : 'x', userData]).trim().split('\n').filter(Boolean);
+ok(traces.length === 0, `Keine Spur der Planung im Datenordner der App${traces.length ? ': ' + traces.join(', ') : ''}`);
 await ev(`(document.getElementById('print').click(), 1)`);
 ok(await ev(`document.getElementById('printdlg').open`), 'Dialog „Postenliste erzeugen“ geöffnet');
-await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); document.getElementById('printgo').click(); return 1; })()`);
+await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); const b = document.getElementById('bw'); if (!b.checked) b.click(); document.getElementById('printgo').click(); return 1; })()`);
 let pop; for (let i = 0; i < 40 && !pop; i++) { await sleep(250); pop = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && !x.url.startsWith('app://') && !x.url.startsWith('devtools')); }
 ok(!!pop, 'Druckfenster geöffnet');
 if (pop) {
@@ -116,10 +166,12 @@ if (pop) {
   let pid = 0; const pp = new Map(); pw.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (pp.has(d.id)) { pp.get(d.id)(d); pp.delete(d.id); } });
   const ps = (method, params = {}) => new Promise((r) => { const i = ++pid; pp.set(i, r); pw.send(JSON.stringify({ id: i, method, params })); });
   const pev = async (expr) => (await ps('Runtime.evaluate', { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true })).result?.result?.value;
-  for (let i = 0; i < 60; i++) { await sleep(300); const t = await pev('document.title'); if (t?.startsWith('Postenliste ') && !t.includes('wird erstellt')) break; }
+  for (let i = 0; i < 200; i++) { await sleep(300); const t = await pev('document.title'); if (t?.startsWith('Postenliste ') && !t.includes('wird erstellt')) break; }
+  const q = await pev(`(() => { const s = document.querySelector('.sheet.quer'); return s ? { page: getComputedStyle(s).page, legend: s.innerText } : null; })()`);
+  ok(q && q.page === 'quer' && q.legend.includes('Bereitstellungsraum') && q.legend.includes('Zugtrupp') && q.legend.includes('Jonas Köritz'), `Übersicht quer mit Legende${q ? '' : ': fehlt'}`);
   await ps('Emulation.setEmulatedMedia', { media: 'print' });
   const d = await pev(`(async () => { await document.fonts.ready; const cs = [...document.querySelectorAll('.card')]; return { cards: cs.length, rows: document.querySelectorAll('table.list tbody tr').length, over: cs.filter((c) => c.scrollHeight > c.clientHeight + 1).length, mm: cs.length ? +(cs[0].getBoundingClientRect().height / 3.7795).toFixed(0) : 0, fonts: [...document.fonts].filter((f) => f.status === 'loaded').length }; })()`);
-  ok(d.cards === posts && d.rows === posts, `Postenliste mit ${d.rows} Zeilen und ${d.cards} Handkarten`);
+  ok(d.cards === nPosts && d.rows === nPosts, `Postenliste mit ${d.rows} Zeilen und ${d.cards} Handkarten`);
   ok(d.over === 0 && d.mm > 250 && d.mm <= 297, `jede Handkarte passt auf eine A4-Seite (${d.mm} mm hoch, ${d.over} übervoll)`);
   ok(d.fonts >= 3, `Schriften im Druckfenster geladen (${d.fonts})`);
   await pev(`(() => { const a = document.querySelector('input[data-k]'); if (!a) return 0; a.value = '12:30'; a.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
@@ -140,6 +192,6 @@ ok(errors.length === 0, `keine Skriptfehler in der Oberfläche${errors.length ? 
 
 await Promise.race([send('Browser.close'), sleep(1000)]); // die Verbindung endet mit dem Schließen, eine Antwort kommt nicht immer
 ws.close(); setTimeout(() => app.kill(), 1500);
-await sleep(1600); rmSync(userData, { recursive: true, force: true });
+await sleep(1600); rmSync(userData, { recursive: true, force: true }); rmSync(planDir, { recursive: true, force: true });
 console.log(fail ? `${fail} Fehler.` : 'App: alle Prüfungen bestanden.');
 process.exit(fail ? 1 : 0);
