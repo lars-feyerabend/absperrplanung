@@ -165,7 +165,7 @@ function renderEstimate() {
   $('ncross').textContent = fmt(st.cuts);
   $('npeople').textContent = fmt(total(posts));
   $('pcap').innerHTML = S.mode === 'p' ? 'Einsatzkräfte benötigt<br>von ' + fmt(S.avail) + ' verfügbar' : 'Einsatzkräfte<br>gesamt';
-  $('take').disabled = !st.net;
+  $('take').disabled = !st.net || S.r < 10; // ohne Radius gibt es nichts zu planen
   renderReach();
 }
 function renderReach() {
@@ -222,7 +222,7 @@ function renderSide() {
     if (document.activeElement !== $('ortr')) $('ortr').value = pl.radius;
     $('recalc').textContent = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen';
     renderHints($('hintline'), planHints());
-    renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), 'Keine Posten.');
+    renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
   }
   options.counts(shown());
   renderFoot();
