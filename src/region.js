@@ -1,0 +1,84 @@
+// Liest Kartendaten um einen Mittelpunkt aus installierten Regionspaketen (ADR-0005).
+// Ein Paket besteht aus Zellen (siehe tools/region-build.mjs). Geladen werden alle Zellen, die den
+// Umkreis berühren; daraus entstehen dieselben Elemente, die früher die Overpass-Abfrage lieferte,
+// im selben Umkreis. buildArea in osm.js macht daraus die Datenstruktur der App.
+import { buildArea, projection } from './osm.js';
+
+export const CELL_DLAT = 0.02, CELL_DLON = 0.03; // muss zu tools/region-build.mjs passen
+// Umkreise der früheren Abfrage (osm.js, query): Wege 1,7 km, Gebäude und Adresspunkte 1,4 km
+export const R_WAYS = 1700, R_NEAR = 1400;
+const NATURAL = /^(wood|water)$/, WATERWAY = /^(river|stream|canal)$/, RAIL = /^(rail|light_rail|tram)$/;
+
+// Radius, bis zu dem ein Objekt mit diesen Merkmalen aufgenommen wird; 0 heißt gar nicht.
+function radiusFor(tags, isNode) {
+  if (isNode) return tags['addr:housenumber'] || (tags.name && tags.amenity) ? R_NEAR : 0;
+  let r = 0;
+  if (tags.building) r = R_NEAR;
+  if (tags.highway || tags.landuse || NATURAL.test(tags.natural || '') || tags.leisure === 'park' || WATERWAY.test(tags.waterway || '') || RAIL.test(tags.railway || '')) r = R_WAYS;
+  return r;
+}
+
+/** Schlüssel aller Zellen, die einen Kreis mit Radius r (m) um lat/lon berühren. */
+export function cellsAround(lat, lon, r = R_WAYS) {
+  const dLat = r / 111320, dLon = r / (111320 * Math.cos(lat * Math.PI / 180)), out = [];
+  for (let a = Math.floor((lat - dLat) / CELL_DLAT); a <= Math.floor((lat + dLat) / CELL_DLAT); a++)
+    for (let o = Math.floor((lon - dLon) / CELL_DLON); o <= Math.floor((lon + dLon) / CELL_DLON); o++) out.push(`${a}_${o}`);
+  return out;
+}
+
+function decodeLine(coords) {
+  const pts = []; let a = 0, o = 0;
+  for (let i = 0; i < coords.length; i += 2) { a += coords[i]; o += coords[i + 1]; pts.push({ lat: a / 1e7, lon: o / 1e7 }); }
+  return pts;
+}
+function segDist2(ax, ay, bx, by) { // Quadrat des Abstands des Ursprungs zur Strecke a–b
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  const x = ax + t * dx, y = ay + t * dy; return x * x + y * y;
+}
+
+/**
+ * Sammelt die Elemente um lat/lon aus Zelltexten.
+ * readers: Liste von Funktionen (eine je installierter Region), die zu einem Zellschlüssel den
+ * entpackten Text liefern oder null.
+ */
+export async function collectElements(lat, lon, readers) {
+  const P = projection(lat, lon), keys = cellsAround(lat, lon), seen = new Set(), elements = [];
+  for (const read of readers) {
+    const texts = await Promise.all(keys.map((k) => read(k)));
+    for (const text of texts) {
+      if (!text) continue;
+      for (const line of text.split('\n')) {
+        if (!line) continue;
+        const [id, tags, c] = JSON.parse(line);
+        if (seen.has(id)) continue;
+        const isNode = id[0] === 'n', r = radiusFor(tags, isNode);
+        if (!r) continue;
+        const r2 = r * r;
+        if (isNode) {
+          const p = P.toXY(c[0] / 1e7, c[1] / 1e7);
+          if (p.x * p.x + p.y * p.y > r2) continue;
+          seen.add(id); elements.push({ type: 'node', id, lat: c[0] / 1e7, lon: c[1] / 1e7, tags });
+          continue;
+        }
+        const geometry = decodeLine(c);
+        let near = false, prev = P.toXY(geometry[0].lat, geometry[0].lon);
+        if (geometry.length === 1) near = prev.x * prev.x + prev.y * prev.y <= r2;
+        for (let i = 1; i < geometry.length && !near; i++) {
+          const q = P.toXY(geometry[i].lat, geometry[i].lon);
+          if (segDist2(prev.x, prev.y, q.x, q.y) <= r2) near = true;
+          prev = q;
+        }
+        if (!near) continue;
+        seen.add(id); elements.push({ type: 'way', id, tags, geometry });
+      }
+    }
+  }
+  return elements;
+}
+
+/** Lädt die Daten um einen Mittelpunkt aus den Regionspaketen; meta beschreibt Herkunft und Stand. */
+export async function loadAreaFromRegions(lat, lon, readers, meta = {}) {
+  const elements = await collectElements(lat, lon, readers);
+  return buildArea(lat, lon, { elements }, { source: 'region', ...meta });
+}

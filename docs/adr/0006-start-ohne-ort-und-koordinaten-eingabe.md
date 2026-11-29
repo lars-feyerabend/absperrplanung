@@ -17,6 +17,7 @@ Abzusperrende Bereiche sind sicherheitsrelevant (ADR-0005, Kontext). Ein gespeic
 2. **Kein gespeicherter Mittelpunkt:** Nach dem Schließen ist der Ort weg. Gespeichert bleiben nur die Einstellungen, also Radius, Kategorien und Kräfte je Posten.
 3. **Übersichtskarte beim Start:** Ohne Ort zeigt die App die geladene Region vereinfacht (Hauptstraßen, Ortsnamen, Gewässer, ohne Gebäude). Man zoomt hinein und setzt den Punkt per Tipp. So gehen auch Einsatzorte ohne Adresse, etwa ein Acker oder ein Waldstück.
 4. **Koordinaten als Eingabe:** Das Suchfeld nimmt auch Dezimalgrad im Format von Google Maps (`50.757389, 6.159270`) und UTMREF (`32U LB 12345 67890`) an. Beides funktioniert offline.
+5. **Keine Planung über den Rand der geladenen Regionen hinaus** (Maintainer, 29.11.2026): Reicht der Umkreis von 1,7 km um den Mittelpunkt über die installierten Regionen hinaus, rechnet die App keine Posten. Sie nennt die fehlende Region und bietet an, sie zu laden. Grund: Am Rand fehlten sonst stillschweigend Wege und damit Posten. Geprüft wird gegen den Umriss jeder Region, den Geofabrik als `.poly`-Datei liefert. Der Auszug enthält Wege, die über die Grenze reichen, vollständig (gemessen am Regierungsbezirk Köln: 2 684 Straßen); Wege ganz jenseits der Grenze fehlen.
 
 ## Verworfene Alternativen
 
