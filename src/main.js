@@ -8,7 +8,7 @@ import { renderMap, paletteFromCSS, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
-import { loadAreaFromRegions, cellsAround, cellsInBox, loadCellsArea, R_WAYS } from './region.js';
+import { loadAreaFromRegions, cellsAround, cellsInBox, buildCell, mergeCells, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
 import { initOptions } from './ui/optionen.js';
 import { showPhase, renderPostList, renderHints, fmt, esc, kraefte, TRASH } from './ui/seite.js';
@@ -304,9 +304,33 @@ const view = { cx: 0, cy: 0, s: 0.5 };
 
 // ---------- Kartendetails nach Ausschnitt (ADR-0007) ----------
 // Ab dem Detailmaßstab lädt die Karte die Zellen des sichtbaren Ausschnitts nach, damit Markierungen auch weit
-// außerhalb der Absperrung auf einer echten Karte liegen. Zellen bleiben in einem kleinen Zwischenspeicher.
-const VIEW_CELLS_MAX = 16, CELL_CACHE_MAX = 40;
+// außerhalb der Absperrung auf einer echten Karte liegen. Zellen bleiben in einem kleinen Zwischenspeicher: als Text
+// (cellCache) und, für die Projektion des aktuellen Mittelpunkts, fertig aufbereitet (cellBuilt). So liest das
+// Verschieben und Zoomen jede Zelle nur einmal; vorher kostete jeder neue Satz von Zellen bis zu 0,1 s. Aufbereitet
+// braucht eine dicht bebaute Zelle etwa 7 MB; 16 Zellen sind so viel, wie der Ausschnitt vorher allein belegte.
+const VIEW_CELLS_MAX = 16, CELL_CACHE_MAX = 40, CELL_BUILT_MAX = 16;
 const cellCache = new Map(), viewDetail = { key: '', data: null, proj: null, timer: 0, busy: false };
+const cellBuilt = { proj: null, map: new Map() };
+/** Kartendetails der Zellen keys in der Projektion st.proj (region.js, buildCell und mergeCells). */
+async function cellsData(keys) {
+  const missing = keys.filter((k) => !cellCache.has(k));
+  if (missing.length) {
+    const packs = await API.cells(missing);
+    for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n'));
+  }
+  const proj = st.proj, m = cellBuilt.map;
+  if (cellBuilt.proj !== proj) { m.clear(); cellBuilt.proj = proj; }
+  const cells = keys.map((k) => {
+    let c;
+    if (m.has(k)) { c = m.get(k); m.delete(k); } // zuletzt benutzt ans Ende
+    else { const t = cellCache.get(k); c = t ? buildCell(proj.lat0, proj.lon0, t) : null; }
+    m.set(k, c); return c;
+  });
+  // erst nach dem Aufbereiten kürzen, damit ein großer Ausschnitt (Druck, bis 64 Zellen) vollständig bleibt
+  while (cellCache.size > Math.max(CELL_CACHE_MAX, keys.length)) cellCache.delete(cellCache.keys().next().value);
+  while (m.size > Math.max(CELL_BUILT_MAX, keys.length)) m.delete(m.keys().next().value);
+  return { proj, data: mergeCells(proj.lat0, proj.lon0, cells) };
+}
 function scheduleViewDetail() { clearTimeout(viewDetail.timer); viewDetail.timer = setTimeout(loadViewDetail, 180); }
 async function loadViewDetail() {
   if (!API || !W || view.s < DETAIL_MIN) return;
@@ -319,14 +343,7 @@ async function loadViewDetail() {
   if (key === viewDetail.key) return;
   viewDetail.busy = true;
   try {
-    const missing = keys.filter((k) => !cellCache.has(k));
-    if (missing.length) {
-      const packs = await API.cells(missing);
-      for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n'));
-      while (cellCache.size > CELL_CACHE_MAX) cellCache.delete(cellCache.keys().next().value);
-    }
-    const proj = st.proj;
-    const data = await loadCellsArea(proj.lat0, proj.lon0, keys, async (k) => cellCache.get(k) || null);
+    const { proj, data } = await cellsData(keys);
     if (proj === st.proj) { viewDetail.key = key; viewDetail.data = data; viewDetail.proj = proj; draw(); }
   } finally { viewDetail.busy = false; if (viewDetail.again) { viewDetail.again = false; scheduleViewDetail(); } }
 }
@@ -676,9 +693,7 @@ async function printData([x1, y1, x2, y2]) {
   if (Math.max(Math.abs(x1), Math.abs(x2), Math.abs(y1), Math.abs(y2)) <= R_WAYS - 50) return st.data;
   const [la1, lo1] = st.proj.toLL(x1, y1), [la2, lo2] = st.proj.toLL(x2, y2), keys = cellsInBox(la1, lo1, la2, lo2);
   if (keys.length > 64) return st.data; // sehr großer Ausschnitt: nur die Daten um den Mittelpunkt
-  const missing = keys.filter((k) => !cellCache.has(k));
-  if (missing.length) { const packs = await API.cells(missing); for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n')); }
-  return loadCellsArea(st.proj.lat0, st.proj.lon0, keys, async (k) => cellCache.get(k) || null);
+  return (await cellsData(keys)).data;
 }
 $('printcancel').onclick = $('printclose').onclick = () => $('printdlg').close();
 
@@ -933,7 +948,7 @@ function startHint() {
   if (!center) { setPlacing(true); $('q').focus(); }
 }
 async function regionsChanged() {
-  cellCache.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
+  cellCache.clear(); cellBuilt.map.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
   await loadOverview(); applyCoords();
   const regs = regionsUI.regions();
   renderSide(); // Suche erst mit einer Region

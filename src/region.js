@@ -88,26 +88,34 @@ export function cellsInBox(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Kartendetails für einen Ausschnitt (ADR-0007): alle Objekte der genannten Zellen, ohne Umkreis, in der
- * Projektion um lat0/lon0. Nur zum Zeichnen; gerechnet wird weiter mit den Daten um den Mittelpunkt.
+ * Kartendetails einer Zelle (ADR-0007): alle Objekte der Zelle, ohne Umkreis, in der Projektion um lat0/lon0, jedes
+ * mit seiner Kennung. Nur zum Zeichnen; gerechnet wird weiter mit den Daten um den Mittelpunkt. Die App hält das
+ * Ergebnis je Zelle vor (main.js), damit beim Verschieben und Zoomen keine Zelle zweimal gelesen wird.
  */
-export async function loadCellsArea(lat0, lon0, keys, read) {
-  const seen = new Set(), elements = [];
-  const texts = await Promise.all(keys.map((k) => read(k)));
-  for (const text of texts) {
-    if (!text) continue;
-    for (const line of text.split('\n')) {
-      if (!line) continue;
-      const id = line.slice(0, line.indexOf('\t'));
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const { tags, pts } = decodeLine(line);
-      if (!pts.length) continue;
-      if (id[0] === 'n') elements.push({ type: 'node', id, lat: pts[0].lat, lon: pts[0].lon, tags });
-      else elements.push({ type: 'way', id, tags, geometry: pts });
-    }
+export function buildCell(lat0, lon0, text) {
+  const elements = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const { id, tags, pts } = decodeLine(line);
+    if (!pts.length) continue;
+    if (id[0] === 'n') elements.push({ type: 'node', id, lat: pts[0].lat, lon: pts[0].lon, tags });
+    else elements.push({ type: 'way', id, tags, geometry: pts });
   }
-  return buildArea(lat0, lon0, { elements }, { source: 'ansicht' });
+  return buildArea(lat0, lon0, { elements }, { source: 'ansicht', view: true });
+}
+
+const LISTS = ['roads', 'bld', 'area', 'water', 'rail', 'addr', 'poi'];
+/**
+ * Fügt die Kartendetails mehrerer Zellen (buildCell, null für eine fehlende Zelle) zu einem Ausschnitt zusammen.
+ * Ein Weg, der in mehreren Zellen steht, kommt nur einmal vor, und zwar an der Stelle seines ersten Vorkommens.
+ */
+export function mergeCells(lat0, lon0, cells) {
+  const data = { proj: projection(lat0, lon0), meta: { source: 'ansicht', view: true } };
+  for (const list of LISTS) {
+    const seen = new Set(), out = (data[list] = []);
+    for (const c of cells) if (c) for (const o of c[list]) { if (seen.has(o.id)) continue; seen.add(o.id); out.push(o); }
+  }
+  return data;
 }
 
 /** Lädt die Daten um einen Mittelpunkt aus den Regionspaketen; meta beschreibt Herkunft und Stand. */
