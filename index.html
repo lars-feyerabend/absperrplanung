@@ -39,6 +39,11 @@
   <div class="mapwrap" id="mapwrap">
     <canvas id="map" aria-label="Karte mit Absperrradius"></canvas>
     <div class="tools" role="toolbar" aria-label="Karte">
+      <div class="toolgroup" id="plantools" hidden>
+        <button id="t-select" type="button" aria-pressed="true" aria-label="Auswählen und verschieben" title="Auswählen und verschieben"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l12 9-5.5 1.2L15 20l-2.6 1.2-2.5-6.7L6 18z"/></svg></button>
+        <button id="t-post" type="button" aria-pressed="false" aria-label="Posten setzen" title="Posten setzen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M11 8v6M8 11h6M16 16l4 4"/></svg></button>
+        <button id="t-seal" type="button" aria-pressed="false" aria-label="Gesperrten Bereich zeigen" title="Gesperrten Bereich zeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg></button>
+      </div>
       <button id="zin" type="button" aria-label="Hineinzoomen" title="Hineinzoomen">+</button>
       <button id="zout" type="button" aria-label="Herauszoomen" title="Herauszoomen">−</button>
       <button id="fit" type="button" aria-label="Auf Radius zoomen" title="Auf Radius zoomen">◎</button>
@@ -95,8 +100,12 @@
 
       <div class="phase" id="ph-planen">
         <div class="ptools" role="toolbar" aria-label="Posten">
+          <button class="btn" id="ptpost" type="button" aria-pressed="false">Posten setzen</button>
           <button class="btn" id="recalc" type="button">Neu berechnen</button>
           <button class="btn" data-opt type="button">Optionen</button>
+          <span class="grow"></span>
+          <button class="btn icon" id="undo" type="button" aria-label="Rückgängig" title="Rückgängig (⌘ Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button class="btn icon" id="redo" type="button" aria-label="Wiederholen" title="Wiederholen (⇧ ⌘ Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
         </div>
         <div class="hintline" id="hintline" aria-live="polite"></div>
         <h2>Absperrposten</h2>

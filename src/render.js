@@ -69,7 +69,9 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
 
 /**
  * view: {cx, cy, s} (Weltkoordinaten in m, s = px je m)
- * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center}
+ * opts: {pal, R, tol, posts, sel, focus, labels, labelSize, dim, overview, center, sealGeo, entrances}
+ *   sealGeo: { inside, leak } als Strecken [x1, y1, x2, y2, …] für das Overlay „Gesperrter Bereich“ (ADR-0007)
+ *   entrances: offene Zugänge [{ x, y }], rot markiert
  *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
  *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
@@ -136,6 +138,9 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   }
   if (opts.labels && s > 0.9) drawLabels(ctx, roads, sx, sy, s, W, H, pal, opts.labelSize || 12);
 
+  // Overlay „Gesperrter Bereich“: von innen erreichbare Wege in der Farbe des THW, Wege nach außen rot
+  const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
+  if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.thw, 0.45), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
 
@@ -148,11 +153,18 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
     if (p.members.length > 1 && !other) p.members.forEach((m) => { ctx.fillStyle = catColor(pal, m.road.cat.id); ctx.beginPath(); ctx.arc(sx(m.x), sy(m.y), focus ? 4 : 3, 0, Math.PI * 2); ctx.fill(); });
     if (focus) { ctx.beginPath(); ctx.arc(x, y, r + 10, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); }
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = other ? '#8A909C' : catColor(pal, p.cat.id); ctx.fill();
+    ctx.fillStyle = other || !p.cat ? '#8A909C' : catColor(pal, p.cat.id); ctx.fill(); // ohne Weg: freier Posten, grau
     ctx.lineWidth = sel || focus ? 3.5 : 2; ctx.strokeStyle = sel ? pal.ink : '#fff'; ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.font = `700 ${focus ? 20 : sel ? 14 : other ? 10 : 12}px "Barlow Condensed",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(p.n), x, y + 0.5);
   });
+  // Offene Zugänge: roter Ring mit Ausrufezeichen
+  for (const e of opts.entrances || []) {
+    const x = sx(e.x), y = sy(e.y);
+    if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = pal.main; ctx.stroke();
+    ctx.fillStyle = pal.main; ctx.font = '700 17px "Barlow Condensed",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, y + 1);
+  }
 }
 
 function drawLabels(ctx, roads, sx, sy, s, W, H, pal, size) {

@@ -38,7 +38,7 @@ export function renderPostList(ul, posts, sel, onSelect, empty) {
     const li = document.createElement('li'); li.tabIndex = 0; if (i === sel) li.className = 'sel';
     li.title = p.desc.text; // die Beschreibung ist in der Liste auf zwei Zeilen gekürzt
     const extra = [p.desc.kinds, p.desc.shift, p.origin === 'hand' ? 'von Hand' : p.origin ? 'berechnet' : ''].filter(Boolean).join(', ');
-    li.innerHTML = `<span class="pnum" style="background:var(--c-${p.cat.id})">${p.n}</span><span class="pname"><span class="pt">${esc(p.desc.text)}</span><small>${esc(extra)}</small></span><span class="pp">${kraefte(p.per)}</span>`;
+    li.innerHTML = `<span class="pnum" style="background:${p.cat ? `var(--c-${p.cat.id})` : 'var(--muted)'}">${p.n}</span><span class="pname"><span class="pt">${esc(p.desc.text)}</span><small>${esc(extra)}</small></span><span class="pp">${kraefte(p.per)}</span>`;
     li.addEventListener('click', () => onSelect(i));
     li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(i); } });
     ul.appendChild(li);

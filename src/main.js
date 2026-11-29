@@ -1,4 +1,5 @@
-import { CATS, buildNetwork, plan, total, seal } from './plan.js';
+import { CATS, buildNetwork, plan, total, seal, postAt, numberPosts, toPlanPosts, fromPlanPosts } from './plan.js';
+import { createHistory, newId } from './planung.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
@@ -14,7 +15,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true };
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false };
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
@@ -39,14 +40,36 @@ const shown = () => (ui === 'planen' ? pl.posts : ui === 'abschaetzen' ? st.prev
 const shownR = () => (ui === 'planen' ? pl.radius : ui === 'abschaetzen' || ui === 'wahl' ? S.r : 0);
 
 function setPhase(next) {
-  ui = next; st.sel = -1; hideInfo();
+  ui = next; st.sel = -1; hideInfo(); if (ui !== 'planen') setTool('select');
   if (ui === 'planen') checkSeal();
   renderSide(); draw();
 }
-function checkSeal() { st.seal = ui === 'planen' && st.net ? seal(st.net, pl.posts, pl.radius, S.tol, { bt: S.bt }) : null; }
+/** Lücken-Prüfung der Planung (seal in plan.js) samt Strecken für das Overlay „Gesperrter Bereich“. */
+function checkSeal() {
+  st.seal = ui === 'planen' && st.net ? seal(st.net, pl.posts, pl.radius, S.tol, { bt: S.bt }) : null;
+  // Bei einer Lücke erreicht die Flutung von innen die halbe Karte; blau gezeigt wird nur, was innerhalb der Linie liegt
+  const line = Math.max(pl.radius + S.tol, ...pl.posts.map((p) => Math.hypot(p.x, p.y))) + 20;
+  st.sealGeo = st.seal ? { inside: segCoords(st.seal.inside, line), leak: segCoords(st.seal.leak, Infinity) } : null;
+}
+function segCoords(set, maxD) {
+  const n = st.net, out = [];
+  for (const k of set) { const a = n.sa[k], b = n.sb[k]; if (n.d[a] > maxD && n.d[b] > maxD) continue; out.push(n.vx[a], n.vy[a], n.vx[b], n.vy[b]); }
+  return out;
+}
 function decorate(posts, origin) {
-  posts.forEach((p) => { const ll = st.data.proj.toLL(p.x, p.y); p.lat = ll[0]; p.lon = ll[1]; p.desc = st.describe(p); if (origin) p.origin = origin; });
+  posts.forEach((p) => {
+    const ll = st.data.proj.toLL(p.x, p.y); p.lat = ll[0]; p.lon = ll[1];
+    p.desc = p.members.length ? st.describe(p) : freeDesc(p);
+    if (origin) p.origin = origin;
+    if (!p.id) p.id = newId('p');
+  });
   return posts;
+}
+// Ein freier Posten sperrt keinen Weg; beschrieben wird er über die nächste Hausnummer oder seine Koordinate.
+function freeDesc(p) {
+  let best = null, bd = 80;
+  for (const a of st.data.addr) { const d = Math.hypot(a.x - p.x, a.y - p.y); if (d < bd && a.street) { bd = d; best = a; } }
+  return { text: best ? `Bei ${best.street} ${best.hn}` : `Freier Punkt, UTMREF ${toUTMREF(p.lat, p.lon, 4)}`, kinds: 'freier Posten, sperrt keinen Weg', shift: '' };
 }
 function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, planned: false, edited: false }); }
 
@@ -74,7 +97,7 @@ function coverageError(missing) {
 /** Ein neuer Ort beginnt eine neue Planung; vorhandene Posten oder Markierungen gehen nur nach Rückfrage verloren. */
 function newCenter(lat, lon, label, sub, o) {
   if ((pl.posts.length || pl.marks.length) && !confirm('Ein neuer Ort beginnt eine neue Planung. Die bisherigen Posten und Markierungen gehen dabei verloren. Fortfahren?')) return;
-  resetPlan(); searching = false;
+  resetPlan(); hist.clear(); searching = false; $('q').blur();
   setCenter(lat, lon, label, sub, o);
 }
 /** Setzt den Mittelpunkt und lädt die Kartendaten darum aus den Regionspaketen. */
@@ -197,6 +220,7 @@ function renderChart() {
 function recalc() {
   if (!st.net) return;
   if (pl.edited && !confirm('„Neu berechnen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
+  record();
   pl.posts = decorate(plan(st.net, pl.radius, opts()).posts, 'berechnet');
   pl.basis = settingsKey(); pl.edited = false; st.sel = -1; hideInfo();
   checkSeal(); renderSide(); draw();
@@ -206,7 +230,7 @@ function planHints() {
   if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
   if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
   if (sl?.unchecked) h.push({ text: 'Die Linie liegt zu nah am Rand der geladenen Daten. Ob sie dicht ist, lässt sich nicht prüfen.', warn: true });
-  else if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true });
+  else if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
   return h;
 }
 
@@ -218,9 +242,11 @@ function renderSide() {
   if (ui === 'abschaetzen') renderEstimate();
   if (ui === 'planen') {
     $('recalc').textContent = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen';
+    $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo;
     renderHints($('hintline'), planHints());
     renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), ''); // ohne Posten sagt es die Hinweiszeile
   }
+  $('plantools').hidden = ui !== 'planen';
   options.counts(shown());
   renderStatus();
 }
@@ -240,9 +266,12 @@ function select(i, focus) {
   const p = shown()[i];
   if (lis[i] && !focus) lis[i].scrollIntoView({ block: 'nearest' });
   const info = $('info');
-  info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</span><br>Besetzung: ${kraefte(p.per)}<br>`
-    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`;
+  const origin = p.origin === 'hand' ? ', von Hand' : p.origin ? ', berechnet' : '';
+  info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}${origin}</span><br>Besetzung: ${kraefte(p.per)}<br>`
+    + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`
+    + (ui === 'planen' ? '<div class="infoacts"><button class="btn" id="infodel" type="button">Löschen</button><span class="muted">oder ziehen, um zu verschieben</span></div>' : '');
   info.querySelector('.x').addEventListener('click', () => select(-1));
+  info.querySelector('#infodel')?.addEventListener('click', () => deletePost(st.sel));
   info.classList.add('on');
   if (focus) { if (view.s < 1.2) view.s = 1.5; view.cx = p.x + (W / 2 - visArea().cx) / view.s; view.cy = p.y; }
   draw();
@@ -302,30 +331,53 @@ function draw() {
   if (!W) return;
   // Grundkarte aus dem geladenen Ausschnitt, sonst aus den Daten um den Mittelpunkt (ADR-0007)
   const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
-  renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center });
+  renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center,
+    sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null });
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
 }
 let rafD = 0; const reqDraw = () => { cancelAnimationFrame(rafD); rafD = requestAnimationFrame(draw); };
-const pointers = {}; let moved = 0, pinchD = 0, placing = false;
-cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); pointers[e.pointerId] = { x: e.clientX, y: e.clientY }; moved = 0; if (!placing) cv.classList.add('drag'); if (Object.keys(pointers).length === 2) pinchD = pdist(); });
+const pointers = {}; let moved = 0, pinchD = 0, placing = false, drag = null;
+const localXY = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const toWorld = (x, y) => [(x - W / 2) / view.s + view.cx, (y - H / 2) / view.s + view.cy];
+/** Index des angezeigten Postens unter der Bildschirmstelle x, y (bis 22 px) oder −1. */
+function hitPost(x, y) {
+  let best = -1, bd = 22 * 22;
+  shown().forEach((p, i) => { const dx = (p.x - view.cx) * view.s + W / 2 - x, dy = (p.y - view.cy) * view.s + H / 2 - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+cv.addEventListener('pointerdown', (e) => {
+  cv.setPointerCapture(e.pointerId); pointers[e.pointerId] = { x: e.clientX, y: e.clientY }; moved = 0; drag = null;
+  if (Object.keys(pointers).length === 2) { pinchD = pdist(); return; }
+  // In der Planung zieht das Auswahlwerkzeug einen Posten, statt die Karte zu verschieben
+  if (ui === 'planen' && tool === 'select' && !placing) { const i = hitPost(...localXY(e)); if (i >= 0) { const p = pl.posts[i]; drag = { p, snap: snapshot(), ox: p.x, oy: p.y }; return; } }
+  if (!placing) cv.classList.add('drag');
+});
 cv.addEventListener('pointermove', (e) => {
   if (!pointers[e.pointerId]) return;
-  const prev = pointers[e.pointerId], n = Object.keys(pointers).length;
-  if (n === 1) { const dx = e.clientX - prev.x, dy = e.clientY - prev.y; moved += Math.abs(dx) + Math.abs(dy); view.cx -= dx / view.s; view.cy -= dy / view.s; }
+  const prev = pointers[e.pointerId], n = Object.keys(pointers).length, dx = e.clientX - prev.x, dy = e.clientY - prev.y;
   pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (drag && n === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved >= 6) { [drag.p.x, drag.p.y] = toWorld(...localXY(e)); cv.classList.add('moving'); reqDraw(); } return; }
+  if (n === 1) { moved += Math.abs(dx) + Math.abs(dy); view.cx -= dx / view.s; view.cy -= dy / view.s; }
   if (n === 2) { const d = pdist(); if (pinchD) { const c = pmid(); zoomAt(c.x, c.y, d / pinchD); } pinchD = d; moved += 10; }
   reqDraw();
 });
-cv.addEventListener('pointerup', (e) => { const tapped = Object.keys(pointers).length === 1 && moved < 6; delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag'); if (tapped) tap(e); });
-cv.addEventListener('pointercancel', (e) => { delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag'); });
+cv.addEventListener('pointerup', (e) => {
+  const single = Object.keys(pointers).length === 1; delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag', 'moving');
+  if (drag) {
+    const d = drag; drag = null; d.p.x = d.ox; d.p.y = d.oy;
+    if (single && moved >= 6) { movePost(d.p, ...toWorld(...localXY(e)), d.snap); return; }
+  }
+  if (single && moved < 6) tap(e);
+});
+cv.addEventListener('pointercancel', (e) => { delete pointers[e.pointerId]; pinchD = 0; cv.classList.remove('drag', 'moving'); if (drag) { drag.p.x = drag.ox; drag.p.y = drag.oy; drag = null; draw(); } });
 function pdist() { const v = Object.values(pointers); return Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y); }
 function pmid() { const v = Object.values(pointers), r = cv.getBoundingClientRect(); return { x: (v[0].x + v[1].x) / 2 - r.left, y: (v[0].y + v[1].y) / 2 - r.top }; }
 function zoomAt(px, py, f) { const ns = Math.min(8, Math.max(0.002, view.s * f)); const wx = (px - W / 2) / view.s + view.cx, wy = (py - H / 2) / view.s + view.cy; view.s = ns; view.cx = wx - (px - W / 2) / view.s; view.cy = wy - (py - H / 2) / view.s; }
 cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015)); reqDraw(); }, { passive: false });
 async function tap(e) {
-  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const [x, y] = localXY(e);
   if (placing) {
     if (!st.ov && !st.data) return;
     setPlacing(false);
@@ -334,18 +386,72 @@ async function tap(e) {
     newCenter(lat, lon, 'Gesetzter Punkt', '', { reverse: true });
     return;
   }
-  let best = -1, bd = 22 * 22;
-  shown().forEach((p, i) => { const dx = (p.x - view.cx) * view.s + W / 2 - x, dy = (p.y - view.cy) * view.s + H / 2 - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
-  select(best, false);
+  if (ui === 'planen' && tool === 'post') { if (st.net) addPostAt(...toWorld(x, y)); return; }
+  select(hitPost(x, y), false);
 }
-function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', String(on)); $('placebar').classList.toggle('on', on); cv.classList.toggle('place', on); }
+function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', String(on)); updateHintbar(); }
+/** Hinweis unten in der Karte und Mauszeiger je nach laufender Aktion. */
+function updateHintbar() {
+  const postTool = ui === 'planen' && tool === 'post';
+  $('placebar').textContent = placing ? 'Adresse oben suchen oder auf die Karte tippen, um den Mittelpunkt zu setzen' : 'Auf die Karte klicken, um einen Posten zu setzen. Esc beendet.';
+  $('placebar').classList.toggle('on', placing || postTool); cv.classList.toggle('place', placing || postTool);
+}
 $('place').onclick = () => setPlacing(!placing);
 document.addEventListener('keydown', (e) => {
+  // Tasten der Karte nur, wenn kein sichtbares Eingabefeld den Fokus hat und kein Dialog offen ist
+  const ae = document.activeElement, typing = (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.offsetParent !== null) || document.querySelector('dialog[open]');
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (mod && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey ? redo : undo)(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && ui === 'planen' && st.sel >= 0) { e.preventDefault(); deletePost(st.sel); return; }
   if (e.key !== 'Escape') return;
   setMenu(false); $('sugg').classList.remove('on');
   if (placing) setPlacing(false);
   if (searching) { searching = false; $('sugg').classList.remove('on'); renderSide(); }
+  if (tool !== 'select') setTool('select'); else if (st.sel >= 0) select(-1);
 });
+
+// ---------- Posten von Hand (ADR-0007) ----------
+// Gesetzte und verschobene Posten rasten am nächsten Kreuzungsbereich oder Weg ein (postAt in plan.js); weiter weg
+// werden sie freie Posten ohne Sperrwirkung. Jede Änderung prüft die Lücken neu. Rückgängig und Wiederholen halten
+// Momentaufnahmen in der Speicherform (toPlanPosts), dieselbe, die später in die Datei geht.
+let tool = 'select';
+const hist = createHistory();
+function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
+function restore(sn) {
+  Object.assign(pl, { radius: sn.radius, basis: sn.basis, edited: sn.edited });
+  pl.posts = numberPosts(decorate(fromPlanPosts(sn.posts, st.net, st.data.proj, { minPer: S.minPer, R: sn.radius })));
+  st.sel = -1; hideInfo(); checkSeal(); renderSide(); draw();
+}
+function record(sn = snapshot()) { hist.record(sn); }
+function undo() { if (ui !== 'planen') return; const sn = hist.undo(snapshot()); if (sn) restore(sn); }
+function redo() { if (ui !== 'planen') return; const sn = hist.redo(snapshot()); if (sn) restore(sn); }
+/** Nach jeder Änderung von Hand: neu nummerieren (im Uhrzeigersinn ab Norden), Lücken prüfen, Auswahl halten. */
+function changed(selObj) {
+  pl.edited = true; numberPosts(pl.posts); checkSeal(); renderSide();
+  const i = selObj ? pl.posts.indexOf(selObj) : -1;
+  if (i >= 0) select(i, false); else { st.sel = -1; hideInfo(); draw(); }
+}
+const snapAt = (wx, wy) => decorate([postAt(st.net, wx, wy, { minPer: S.minPer, R: pl.radius })], 'hand')[0];
+function addPostAt(wx, wy) { record(); const p = snapAt(wx, wy); pl.posts.push(p); changed(p); }
+function movePost(p, wx, wy, snap) { record(snap); const q = snapAt(wx, wy); q.id = p.id; pl.posts[pl.posts.indexOf(p)] = q; changed(q); }
+function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl.posts.splice(i, 1); changed(null); }
+function setTool(t) {
+  tool = t;
+  for (const [id, v] of [['t-select', 'select'], ['t-post', 'post'], ['ptpost', 'post']]) $(id).setAttribute('aria-pressed', String(tool === v));
+  updateHintbar();
+}
+$('t-select').onclick = () => setTool('select');
+$('t-post').onclick = $('ptpost').onclick = () => setTool(tool === 'post' ? 'select' : 'post');
+$('undo').onclick = undo; $('redo').onclick = redo;
+function applySealView() { $('t-seal').setAttribute('aria-pressed', String(!!S.sealView)); }
+$('t-seal').onclick = () => { S.sealView = !S.sealView; save(); applySealView(); draw(); };
+let entIdx = 0;
+/** Springt der Reihe nach zu den offenen Zugängen. */
+function showEntrance() {
+  const es = st.seal?.entrances || []; if (!es.length) return;
+  const e = es[entIdx++ % es.length];
+  if (view.s < 1.5) view.s = 1.5; view.cx = e.x + (W / 2 - visArea().cx) / view.s; view.cy = e.y; draw();
+}
 $('zin').onclick = () => { zoomAt(W / 2, H / 2, 1.5); draw(); };
 $('zout').onclick = () => { zoomAt(W / 2, H / 2, 1 / 1.5); draw(); };
 $('fit').onclick = fit;
@@ -393,7 +499,8 @@ $('go-manual').onclick = () => {
 };
 $('take').onclick = () => {
   if (pl.edited && !confirm('„Radius übernehmen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
-  pl.radius = S.r; pl.posts = st.preview.map((p) => ({ ...p, origin: 'berechnet' }));
+  if (pl.planned) record();
+  pl.radius = S.r; pl.posts = st.preview.map((p) => ({ ...p, origin: 'berechnet', id: newId('p') }));
   pl.basis = settingsKey(); pl.planned = true; pl.edited = false;
   setPhase('planen');
 };
@@ -488,7 +595,7 @@ async function regionsChanged() {
   else { $('loading').className = 'loading'; draw(); }
 }
 
-applyModeUI(); applyCoords(); resize();
+applyModeUI(); applyCoords(); applySealView(); resize();
 $('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = '';
 setPhase('leer');
 if (!API) {

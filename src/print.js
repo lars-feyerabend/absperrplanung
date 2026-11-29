@@ -108,7 +108,7 @@ export function openPrintWindow({ posts, data, center, R, tol, withMaps }) {
     const rows = posts.map((p) => {
       const names = Array.from({ length: Math.max(1, p.per) }, (_, i) => `<input class="f" data-k="p${p.n}-n${i}" aria-label="Name Kraft ${i + 1}">`).join('');
       return `<tr>
-        <td><span class="nr" style="background:${catColor(LIGHT, p.cat.id)}">${p.n}</span></td>
+        <td><span class="nr" style="background:${p.cat ? catColor(LIGHT, p.cat.id) : '#8A909C'}">${p.n}</span></td>
         <td class="loc"><b>${esc(p.desc.text)}</b><small>${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</small></td>
         <td class="co">${toGoogle(p.lat, p.lon)}<span>Google Maps</span>${toUTMREF(p.lat, p.lon)}<span>UTMREF (WGS84)</span></td>
         <td><input class="f" data-k="p${p.n}-funk" aria-label="Funkrufname Posten ${p.n}"></td>
@@ -124,7 +124,7 @@ export function openPrintWindow({ posts, data, center, R, tol, withMaps }) {
         const names = Array.from({ length: Math.max(1, p.per) }, (_, k) => `<input class="f" data-k="p${p.n}-n${k}" aria-label="Name Kraft ${k + 1}">`).join('');
         return `<section class="sheet cardsheet"><div class="card">
           <div class="chead">
-            <div class="post"><i style="background:${catColor(LIGHT, p.cat.id)}"></i>Posten ${p.n}</div>
+            <div class="post"><i style="background:${p.cat ? catColor(LIGHT, p.cat.id) : '#8A909C'}"></i>Posten ${p.n}</div>
             <div class="funk"><label>Funkrufname</label><input class="f" data-k="p${p.n}-funk"></div>
           </div>
           <p class="cloc">${esc(p.desc.text)}</p>

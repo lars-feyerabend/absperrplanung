@@ -257,3 +257,14 @@ input[type=checkbox]{accent-color:var(--thw);width:18px;height:18px;vertical-ali
 .printdlg .check small{margin-left:4px}
 .warnbox{margin:14px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--warn);font-size:.92rem}
 .dlgacts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.toolgroup{display:flex;flex-direction:column;gap:6px;padding-bottom:8px;margin-bottom:2px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+.ptools{flex-wrap:wrap;align-items:center}
+.ptools .grow{flex:1}
+.btn[aria-pressed="true"]{background:var(--thw);color:var(--on-thw);border-color:var(--thw)}
+.btn.icon{padding:6px 8px;display:inline-grid;place-items:center}
+.btn.icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn:disabled{opacity:.4;cursor:default}
+.tools button svg{stroke-linecap:round;stroke-linejoin:round}
+.infoacts{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.85rem}
+.info{z-index:3}
+canvas.moving{cursor:grabbing}
