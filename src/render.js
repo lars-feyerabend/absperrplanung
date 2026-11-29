@@ -104,9 +104,19 @@ export function renderMap(ctx, W, H, dpr, view, data, opts) {
   for (const a of data.area) { const k = AREA[a.k]; if (!k || !vis(a)) continue; ctx.fillStyle = pal[k]; path(a.p, true); ctx.fill(); }
   for (const w of data.water) { if (!vis(w)) continue; if (w.k === 'a') { ctx.fillStyle = pal.water; path(w.p, true); ctx.fill(); } else { ctx.strokeStyle = pal.water; ctx.lineWidth = Math.max(1.5, 3 * s); path(w.p, false); ctx.stroke(); } }
   if (s >= 0.2) {
-    ctx.fillStyle = pal.bld; ctx.strokeStyle = pal.bldEdge; ctx.lineWidth = 0.6; ctx.beginPath();
-    for (const b of data.bld) { if (!vis(b)) continue; const p = b.p; ctx.moveTo(sx(p[0]), sy(p[1])); for (let k = 2; k < p.length; k += 2) ctx.lineTo(sx(p[k]), sy(p[k + 1])); ctx.closePath(); }
-    ctx.fill(); if (s > 0.6) ctx.stroke();
+    // Alle Gebäude bilden einen Pfad, damit gemeinsame Wände ohne Naht bleiben. closePath wird in Chromium mit der
+    // Länge des Pfads langsamer; bei 12 700 Gebäuden in Wuppertal kostete das 0,5 s je Bild (gemessen 29.11.2026).
+    // Deshalb entstehen die Umrisse in Teilpfaden zu je 50 Gebäuden, die addPath zu einem Pfad zusammenfügt; das Bild
+    // bleibt pixelgleich, ein Bild dauert dort 8 statt 530 ms.
+    ctx.fillStyle = pal.bld; ctx.strokeStyle = pal.bldEdge; ctx.lineWidth = 0.6;
+    const all = new Path2D(); let part = new Path2D(), n = 0;
+    for (const b of data.bld) {
+      if (!vis(b)) continue; const p = b.p;
+      part.moveTo(sx(p[0]), sy(p[1])); for (let k = 2; k < p.length; k += 2) part.lineTo(sx(p[k]), sy(p[k + 1])); part.closePath();
+      if (++n === 50) { all.addPath(part); part = new Path2D(); n = 0; }
+    }
+    all.addPath(part);
+    ctx.fill(all); if (s > 0.6) ctx.stroke(all);
   }
   ctx.setLineDash([6, 4]); ctx.strokeStyle = pal.rail; ctx.lineWidth = 2;
   for (const r of data.rail) { if (vis(r)) { path(r.p, false); ctx.stroke(); } } ctx.setLineDash([]);
