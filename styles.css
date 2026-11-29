@@ -175,8 +175,8 @@ input[type=checkbox]{accent-color:var(--thw);width:18px;height:18px;vertical-ali
 .primary.small{display:inline-block;width:auto;margin:0;padding:8px 16px;font-size:1.05rem}
 .regprog{margin:12px 0 0}
 .regprog .bar{height:8px;border-radius:4px;background:var(--field);overflow:hidden}
-.regprog .bar i{display:block;height:100%;width:0;background:var(--thw);transition:width .25s}
-.regprog.indet .bar i{width:100%;animation:pulse 1.2s ease-in-out infinite}
+.regprog .bar i{display:block;height:100%;width:100%;background:var(--thw);transform-origin:left;transform:scaleX(0);transition:transform .25s}
+.regprog.indet .bar i{transform:scaleX(1);animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.regprog.indet .bar i{animation:none;opacity:.7}}
 .regprog span{display:block;font-size:.88rem;color:var(--muted);margin-top:4px}

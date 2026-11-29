@@ -22,9 +22,9 @@ export function initRegions({ api, onChange }) {
     const bar = box.querySelector('i'), txt = box.querySelector('span');
     const label = PHASE[p.phase] || p.phase;
     if (p.phase === 'herunterladen' && p.total) {
-      bar.style.width = Math.round(100 * p.done / p.total) + '%'; box.classList.remove('indet');
+      bar.style.transform = `scaleX(${Math.min(1, p.done / p.total)})`; box.classList.remove('indet');
       txt.textContent = p.unit === 'Dateien' ? `${label}: Änderungsdatei ${p.done + 1} von ${p.total}` : `${label}: ${mb(p.done)} von ${mb(p.total)}`;
-    } else { bar.style.width = '100%'; box.classList.add('indet'); txt.textContent = label + ' …'; }
+    } else { bar.style.transform = 'scaleX(1)'; box.classList.add('indet'); txt.textContent = label + ' …'; }
   }
   api.onProgress(progress);
 
