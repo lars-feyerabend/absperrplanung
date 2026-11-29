@@ -6,6 +6,12 @@ export const LIGHT = {
   water: '#BFD6EA', road: '#FFFFFF', casing: '#BDB7AC', minor: '#A9A397', rail: '#8A8A8A', label: '#2E333D', thw: '#003399', ink: '#14213D',
   main: '#C8102E', ramp: '#7A1F5C', minor_c: '#E07A00', service: '#8A6F3A', track: '#4E8A3E', foot: '#1F8A8A', mw: '#555B66',
 };
+// Graustufen für den Schwarzweiß-Druck (ADR-0007): Karte hell und grau, Absperrung und Posten schwarz
+export const GRAY = {
+  bg: '#F6F6F6', bld: '#DCDCDC', bldEdge: '#C4C4C4', forest: '#EBEBEB', green: '#EFEFEF', res: '#F1F1F1', ind: '#ECECEC',
+  water: '#D2D2D2', road: '#FFFFFF', casing: '#B4B4B4', minor: '#9C9C9C', rail: '#808080', label: '#222222', thw: '#000000', ink: '#000000',
+  main: '#333333', ramp: '#333333', minor_c: '#333333', service: '#333333', track: '#333333', foot: '#333333', mw: '#333333',
+};
 export function paletteFromCSS() {
   const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   return {
@@ -76,6 +82,7 @@ function drawOverview(ctx, ov, sx, sy, s, W, H, pal, vis, path) {
  *   entrances: offene Zugänge [{ x, y }], rot markiert
  *   marks: projizierte Markierungen (marks.js, project), msel: gewählte, draft: Markierung im Entstehen, gray: Schwarzweiß
  *   grid: UTMREF-Gitter aus grid.js (gridLines), gridLeft/gridTop: Rand für die Beschriftung; measure: laufende Messung
+ *   markScale: Vergrößerung von Markierungen und Zeichen (Druck: Pixel je Millimeter durch 4, damit Zeichen 7, 10 und 14 mm groß werden)
  *   overview: projizierte Übersichtsebene { roads, water, places, outlines } oder null
  *   center: false, solange kein Mittelpunkt gesetzt ist (dann weder Kreis noch Markierung)
  */
@@ -168,7 +175,7 @@ function drawCenter(ctx, sx, sy, s, W, H, pal, opts, roads) {
   // Overlay „Gesperrter Bereich“: von innen erreichbare Wege in der Farbe des THW, Wege nach außen rot
   const segs = (a, color, w) => { if (!a || !a.length) return; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(sx(a[i]), sy(a[i + 1])); ctx.lineTo(sx(a[i + 2]), sy(a[i + 3])); } ctx.stroke(); };
   if (opts.sealGeo) { const w = Math.max(3, 5 * Math.min(s, 2)); segs(opts.sealGeo.inside, hexA(pal.thw, 0.45), w); segs(opts.sealGeo.leak, pal.main, w + 1); }
-  if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft, symbolImage: opts.symbolImage });
+  if (opts.marks || opts.draft) drawMarks(ctx, opts.marks || [], sx, sy, s, { sel: opts.msel ?? -1, gray: opts.gray, draft: opts.draft, symbolImage: opts.symbolImage, scale: opts.markScale || 1 });
   if (opts.measure) drawMeasure(ctx, opts.measure, sx, sy);
   ctx.fillStyle = pal.thw; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
@@ -217,7 +224,7 @@ function drawLabels(ctx, roads, sx, sy, s, W, H, pal, size) {
 export function renderToDataURL(data, view, W, H, opts, dpr = 2) {
   const c = document.createElement('canvas'); c.width = W * dpr; c.height = H * dpr;
   const ctx = c.getContext('2d');
-  renderMap(ctx, W, H, dpr, view, data, { ...opts, pal: LIGHT, labels: true });
+  renderMap(ctx, W, H, dpr, view, data, { ...opts, pal: opts.gray ? GRAY : LIGHT, labels: true });
   decor(ctx, W, H, view.s);
   return c.toDataURL('image/png');
 }

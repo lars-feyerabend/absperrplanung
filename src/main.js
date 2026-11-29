@@ -18,7 +18,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
-const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false, recentSymbols: [], grid: false };
+const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 30, cats: {}, withMaps: false, coords: true, sealView: false, recentSymbols: [], grid: false, printGray: false };
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
@@ -605,14 +605,41 @@ $('withmaps').checked = !!S.withMaps; $('withmaps').addEventListener('change', (
 // „Postenliste erzeugen …“ fragt die Optionen des Ausdrucks ab und warnt dort vor offenen Zugängen
 $('print').addEventListener('click', () => {
   if (ui !== 'planen' || !pl.posts.length) return;
-  $('withmaps').checked = !!S.withMaps;
+  $('withmaps').checked = !!S.withMaps; $('bw').checked = !!S.printGray;
   const sl = st.seal, w = $('printwarn');
   const msg = sl?.unchecked ? 'Ob die Linie dicht ist, lässt sich nicht prüfen: Sie liegt zu nah am Rand der geladenen Daten.'
     : sl?.open ? `Achtung: ${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.` : '';
   w.textContent = msg; w.hidden = !msg;
   $('printdlg').showModal();
 });
-$('printgo').onclick = () => { $('printdlg').close(); openPrintWindow({ posts: pl.posts, data: st.data, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps }); };
+$('printgo').onclick = () => { S.printGray = $('bw').checked; save(); $('printdlg').close(); startPrint(); };
+/** Druck: Zeichen in der passenden Fassung vorab laden, Kartendaten für den Ausschnitt der Übersicht bereitstellen. */
+function startPrint() {
+  const gray = !!S.printGray;
+  openPrintWindow({
+    posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: pl.posts.length ? st.seal?.open || 0 : 0, unchecked: !!st.seal?.unchecked,
+    daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
+    gridFor: S.grid ? (v, w, h) => gridLines(st.proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
+    prepare: async (box) => { await loadSymbols(gray); return printData(box); },
+  });
+}
+async function loadSymbols(gray) {
+  // Auf das Laden warten statt auf decode(): decode() wartet, solange das Hauptfenster hinter dem Druckfenster liegt
+  await Promise.all(pl.marks.filter((m) => m.kind === 'zeichen').map((m) => new Promise((res) => {
+    symbolImage(m.symbol); const im = symImg.get('farbe/' + m.symbol);
+    if (im.complete) { res(); return; }
+    im.addEventListener('load', res, { once: true }); im.addEventListener('error', res, { once: true }); setTimeout(res, 4000);
+  })));
+}
+// Reicht der Ausschnitt über die Daten um den Mittelpunkt (1,7 km) hinaus, lädt der Druck die Zellen dafür nach
+async function printData([x1, y1, x2, y2]) {
+  if (Math.max(Math.abs(x1), Math.abs(x2), Math.abs(y1), Math.abs(y2)) <= R_WAYS - 50) return st.data;
+  const [la1, lo1] = st.proj.toLL(x1, y1), [la2, lo2] = st.proj.toLL(x2, y2), keys = cellsInBox(la1, lo1, la2, lo2);
+  if (keys.length > 64) return st.data; // sehr großer Ausschnitt: nur die Daten um den Mittelpunkt
+  const missing = keys.filter((k) => !cellCache.has(k));
+  if (missing.length) { const packs = await API.cells(missing); for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n')); }
+  return loadCellsArea(st.proj.lat0, st.proj.lon0, keys, async (k) => cellCache.get(k) || null);
+}
 $('printcancel').onclick = $('printclose').onclick = () => $('printdlg').close();
 
 // ---------- Menü, Seitenbereich einklappen, Koordinaten ----------
@@ -703,8 +730,8 @@ function markEdited() { /* Platz für „ungespeicherte Änderungen“ (Schritt 
 // beim ersten Zeichnen geladen; ist eines fertig, zeichnet die Karte neu.
 let symbols = null, pendingSymbol = null, symbolTarget = -1;
 const symImg = new Map();
-function symbolImage(id, gray) {
-  const key = (gray ? 'druck/' : 'farbe/') + id; let im = symImg.get(key);
+function symbolImage(id) { // Schwarzweiß macht drawMarks per Filter aus dem farbigen Zeichen
+  const key = 'farbe/' + id; let im = symImg.get(key);
   if (!im) { im = new Image(); im.onload = () => reqDraw(); im.src = `assets/zeichen/${key}.png`; symImg.set(key, im); }
   return im.complete && im.naturalWidth ? im : null;
 }

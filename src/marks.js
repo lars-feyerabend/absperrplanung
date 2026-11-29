@@ -47,7 +47,9 @@ function drawOne(ctx, pm, sx, sy, s, k, gray, sel, symbolImage) {
   if (!P.length) return;
   if (m.kind === 'zeichen') {
     const z = SYMBOL_PX[m.size || 'm'] * k, x = sx(P[0][0]), y = sy(P[0][1]), img = symbolImage?.(m.symbol, gray);
-    if (img) ctx.drawImage(img, x - z / 2, y - z / 2, z, z);
+    // Schwarzweiß: das farbige Zeichen in Graustufen. Die Druckfassung des Projekts (weiß mit farbiger Kontur) war
+    // in Graustufen zu blass, um auf der Karte erkennbar zu sein.
+    if (img) { if (gray) ctx.filter = 'grayscale(1) contrast(1.15)'; ctx.drawImage(img, x - z / 2, y - z / 2, z, z); ctx.filter = 'none'; }
     else { ctx.strokeStyle = '#8A909C'; ctx.lineWidth = 1.5; ctx.strokeRect(x - z / 2, y - z / 2, z, z); }
     if (sel) { ctx.strokeStyle = '#14213D'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.strokeRect(x - z / 2 - 3, y - z / 2 - 3, z + 6, z + 6); ctx.setLineDash([]); }
     return;

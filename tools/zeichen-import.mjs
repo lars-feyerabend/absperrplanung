@@ -7,8 +7,8 @@
 //   release.zip von https://github.com/jonas-koeritz/Taktische-Zeichen/releases (geprüft: v2.0.1 vom 17.11.2026,
 //   SHA-256 9be2e3212257bf011d34e4ffeaf1e8ea4691fd0d5953b5935cf1584efb22e7e5)
 //
-// Genommen werden die PNG-Fassungen mit 256 Pixeln, farbig (png/256) und für den Druck (print/png/256, weiß gefüllt
-// mit farbiger Kontur). Die SVG-Fassungen setzen ihre Beschriftung in der Schrift Roboto Slab, die ein als Bild
+// Genommen werden die farbigen PNG-Fassungen mit 256 Pixeln (png/256). Für den Schwarzweiß-Druck rechnet die App sie
+// in Graustufen um; die Druckfassung des Projekts (weiß gefüllt mit farbiger Kontur) war darin zu blass. Die SVG-Fassungen setzen ihre Beschriftung in der Schrift Roboto Slab, die ein als Bild
 // gezeichnetes SVG nicht nachladen kann; die PNGs sind fertig gesetzt und zusammen etwa sechsmal kleiner.
 // Dateinamen werden zu ASCII-Kennungen, damit Pfade auf allen Systemen und in Git gleich bleiben; die Namen mit
 // Umlauten stehen in assets/zeichen/index.json.
@@ -63,12 +63,12 @@ for (const key of [...color.keys()].sort((a, b) => a.localeCompare(b, 'de'))) {
   const base = `${slug(g)}/${parts.slice(1).map(slug).join('-')}`;
   let id = base; for (let k = 2; used.has(id); k++) id = `${base}-${k}`;
   used.add(id);
-  for (const [variant, map] of [['farbe', color], ['druck', print]]) {
+  for (const [variant, map] of [['farbe', color]]) {
     const e = map.get(key); if (!e) continue;
     const file = join(OUT, variant, `${id}.png`), data = read(e);
     mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, data); bytes += data.length;
   }
-  index.push({ id, group: label(g), name: label(n) + (sub ? ` (${sub})` : ''), print: print.has(key) });
+  index.push({ id, group: label(g), name: label(n) + (sub ? ` (${sub})` : '') });
 }
 writeFileSync(join(OUT, 'index.json'), JSON.stringify({ source: 'jonas-koeritz/Taktische-Zeichen', release: 'v2.0.1', license: 'CC0 1.0 (fertige Zeichen aus release.zip)', symbols: index }));
-console.log(`${index.length} Zeichen, ${index.filter((s) => s.print).length} mit Druckfassung, ${(bytes / 1e6).toFixed(1)} MB, in ${OUT}`);
+console.log(`${index.length} Zeichen, ${(bytes / 1e6).toFixed(1)} MB, in ${OUT}`);
