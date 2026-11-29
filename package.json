@@ -4,11 +4,18 @@
   "private": true,
   "description": "Absperrplanung: Absperrposten und Personalbedarf um einen Mittelpunkt aus OpenStreetMap-Daten ermitteln",
   "type": "module",
+  "main": "electron/main.mjs",
   "scripts": {
+    "app": "electron .",
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "test": "node test/dichtheit.mjs && node test/koordinaten.mjs && node test/region.mjs",
     "region": "node tools/region-build.mjs"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "electron": "45.3.2"
+  }
 }

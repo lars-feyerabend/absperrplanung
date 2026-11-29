@@ -75,16 +75,19 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 }
 `;
 
-const SYNC = `
-document.addEventListener('input', function (e) {
-  var k = e.target.getAttribute('data-k'); if (!k) return;
-  document.querySelectorAll('[data-k="' + k + '"]').forEach(function (el) { if (el !== e.target) el.value = e.target.value; });
-});
-document.getElementById('doprint').addEventListener('click', function () {
-  // erst drucken, wenn die Schriften geladen sind, sonst setzt der Browser Ersatzschriften ein
-  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { window.print(); });
-});
-`;
+// Verhalten des Druckfensters. Es wird vom öffnenden Fenster aus angehängt statt als Skript ins Druckfenster
+// geschrieben, weil die Electron-App eingebettete Skripte per Content-Security-Policy verbietet.
+function attachSync(w) {
+  const doc = w.document;
+  doc.addEventListener('input', (e) => {
+    const k = e.target.getAttribute('data-k'); if (!k) return;
+    doc.querySelectorAll(`[data-k="${k}"]`).forEach((el) => { if (el !== e.target) el.value = e.target.value; });
+  });
+  doc.getElementById('doprint')?.addEventListener('click', () => {
+    // erst drucken, wenn die Schriften geladen sind, sonst setzt der Browser Ersatzschriften ein
+    (doc.fonts && doc.fonts.ready ? doc.fonts.ready : Promise.resolve()).then(() => w.print());
+  });
+}
 
 function timeField(k) { return `<span class="time"><input class="f" data-k="${k}" aria-label="Uhrzeit"> Uhr</span>`; }
 
@@ -169,8 +172,8 @@ export function openPrintWindow({ posts, data, center, R, tol, withMaps }) {
   <p class="sum">${posts.length} Posten, ${sum} Einsatzkräfte.</p>
 </section>
 ${cards}
-<script>${SYNC}<\/script>
 </body></html>`;
     w.document.open(); w.document.write(html); w.document.close();
+    attachSync(w);
   }, 30);
 }
