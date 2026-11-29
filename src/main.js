@@ -1,4 +1,4 @@
-import { CATS, buildNetwork, plan, total, roadKind } from './plan.js';
+import { CATS, buildNetwork, plan, total, seal } from './plan.js';
 import { makeDescriber } from './describe.js';
 import { renderMap, paletteFromCSS, catColor, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
@@ -6,10 +6,11 @@ import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
 import { loadAreaFromRegions, cellsAround, cellsInBox, loadCellsArea, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
+import { initOptions } from './ui/optionen.js';
+import { showPhase, renderPostList, renderHints, fmt, esc, kraefte } from './ui/seite.js';
 
 const $ = (id) => document.getElementById(id);
-const fmt = (n) => n.toLocaleString('de-DE');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------- Einstellungen ----------
 // Gespeichert werden nur Einstellungen, nie ein Mittelpunkt: Kein Einsatzort bleibt auf dem Gerät (ADR-0006).
@@ -23,8 +24,31 @@ save(); // überschreibt einen älteren Eintrag, der noch einen Mittelpunkt enth
 const API = window.absperr || null; // Schnittstelle der Electron-App (electron/preload.cjs)
 let regionsUI = null;
 let center = null; // { lat, lon, label, sub }, nur solange die App läuft
-const st = { data: null, net: null, describe: null, posts: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0, proj: projection(51.1657, 10.4515), ovRaw: [], ov: null };
+const st = { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loadSeq: 0, loading: false, proj: projection(51.1657, 10.4515), ovRaw: [], ov: null, seal: null };
 const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
+
+// ---------- Modus und Planung (ADR-0007) ----------
+// leer: kein Ort oder keine Daten · wahl: Ort steht · abschaetzen: Was-wäre-wenn mit Live-Vorschau · planen
+let ui = 'leer', searching = false;
+// Die Planung selbst. basis hält die Einstellungen fest, mit denen die Posten berechnet wurden; weichen die
+// aktuellen davon ab, meldet die Hinweiszeile das. edited wird gesetzt, sobald Posten von Hand geändert sind.
+const pl = { radius: 300, posts: [], marks: [], basis: null, planned: false, edited: false };
+const settingsKey = () => JSON.stringify({ ...opts(), cats: CATS.map((c) => [c.id, c.on, c.per]), r: pl.radius });
+const stale = () => !!pl.basis && pl.posts.length > 0 && pl.basis !== settingsKey();
+const shown = () => (ui === 'planen' ? pl.posts : ui === 'abschaetzen' ? st.preview : []);
+const shownR = () => (ui === 'planen' ? pl.radius : ui === 'abschaetzen' ? S.r : 0);
+
+function setPhase(next) {
+  ui = next; st.sel = -1; hideInfo();
+  if (ui === 'planen') checkSeal();
+  renderSide(); draw();
+}
+function checkSeal() { st.seal = ui === 'planen' && st.net ? seal(st.net, pl.posts, pl.radius, S.tol, { bt: S.bt }) : null; }
+function decorate(posts, origin) {
+  posts.forEach((p) => { const ll = st.data.proj.toLL(p.x, p.y); p.lat = ll[0]; p.lon = ll[1]; p.desc = st.describe(p); if (origin) p.origin = origin; });
+  return posts;
+}
+function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, planned: false, edited: false }); }
 
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
@@ -47,32 +71,39 @@ function coverageError(missing) {
     + `<button type="button" class="btn">${missing ? `Region „${esc(missing.name)}“ laden` : 'Regionen öffnen'}</button>`;
   el.querySelector('button').onclick = () => regionsUI.open({ select: missing?.id });
 }
+/** Ein neuer Ort beginnt eine neue Planung; vorhandene Posten oder Markierungen gehen nur nach Rückfrage verloren. */
+function newCenter(lat, lon, label, sub, o) {
+  if ((pl.posts.length || pl.marks.length) && !confirm('Ein neuer Ort beginnt eine neue Planung. Die bisherigen Posten und Markierungen gehen dabei verloren. Fortfahren?')) return;
+  resetPlan(); searching = false;
+  setCenter(lat, lon, label, sub, o);
+}
 /** Setzt den Mittelpunkt und lädt die Kartendaten darum aus den Regionspaketen. */
 async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
   const seq = ++st.loadSeq;
   center = { lat, lon, label, sub: sub || '' };
   st.proj = projection(lat, lon); projectOverview();
-  Object.assign(st, { data: null, net: null, describe: null, posts: [], cuts: 0, curve: null, best: null, sel: -1 });
-  $('clabel').textContent = label; $('csub').textContent = sub || ''; showSource(''); status(''); hideInfo(); setPlacing(false);
-  renderPanel(); fit();
+  Object.assign(st, { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loading: true, seal: null });
+  $('clabel').textContent = label; $('csub').textContent = sub || ''; showSource(''); status(''); setPlacing(false);
+  setPhase('leer'); fit();
   const L = $('loading'); L.className = 'loading on'; L.textContent = 'Lade Kartendaten …';
   try {
     const cov = await API.coverage(lat, lon, R_WAYS);
     if (seq !== st.loadSeq) return;
-    if (!cov.covered) { L.className = 'loading'; coverageError(cov.missing); renderPanel(); draw(); return; }
+    if (!cov.covered) { L.className = 'loading'; st.loading = false; coverageError(cov.missing); renderSide(); draw(); return; }
     const packs = await API.cells(cellsAround(lat, lon));
     if (seq !== st.loadSeq) return;
     const names = regionNames(packs.map((p) => p.id));
     const data = await loadAreaFromRegions(lat, lon, packs.map((p) => async (k) => p.texts[k] || null), { regions: names });
     if (seq !== st.loadSeq) return;
-    st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net);
+    st.data = data; st.net = buildNetwork(data); st.describe = makeDescriber(data, st.net); st.loading = false;
     if (reverse) { const a = nearestAddress(data); center.sub = a ? `bei ${a}` : toGoogle(lat, lon); $('csub').textContent = center.sub; }
     showSource(names);
-    compute(true); fit();
+    $('manr').value = S.r;
+    setPhase(pl.planned ? 'planen' : 'wahl'); fit();
     L.className = 'loading';
   } catch (e) {
     if (seq !== st.loadSeq) return;
-    L.className = 'loading'; status('Die Kartendaten ließen sich nicht lesen: ' + String(e.message || e), true);
+    st.loading = false; L.className = 'loading'; status('Die Kartendaten ließen sich nicht lesen: ' + String(e.message || e), true); renderSide();
   }
 }
 
@@ -109,9 +140,9 @@ function overviewCenter() {
   return Number.isFinite(a) ? { lat: (a + c) / 2, lon: (b + d) / 2 } : { lat: 51.1657, lon: 10.4515 };
 }
 
-// ---------- Berechnung ----------
+// ---------- Abschätzen: Berechnung mit Live-Vorschau ----------
 function compute(full) {
-  if (!st.net) return;
+  if (!st.net || ui !== 'abschaetzen') return;
   if (full !== false || !st.curve) {
     const c = []; for (let r = 0; r <= 1000; r += 10) { const p = plan(st.net, r, opts()).posts; c.push({ r, total: total(p), posts: p.length }); }
     st.curve = c;
@@ -122,46 +153,20 @@ function compute(full) {
     S.r = best.r; rIn.value = S.r;
   }
   const res = plan(st.net, S.r, opts());
-  st.posts = res.posts; st.cuts = res.cuts; st.sel = -1;
-  st.posts.forEach((p) => { const ll = st.data.proj.toLL(p.x, p.y); p.lat = ll[0]; p.lon = ll[1]; p.desc = st.describe(p); });
-  renderPanel(); renderChart(); hideInfo(); draw();
+  st.preview = decorate(res.posts); st.cuts = res.cuts; st.sel = -1;
+  renderSide(); renderChart(); hideInfo(); draw();
 }
-
-// ---------- Panel ----------
-function buildCatTable() {
-  const tb = $('cats'); tb.innerHTML = '';
-  CATS.forEach((c) => {
-    const tr = document.createElement('tr'); tr.id = 'cat-' + c.id; if (!c.on) tr.className = 'cat-off';
-    tr.innerHTML = `<td><label><input type="checkbox" ${c.on ? 'checked' : ''}><span class="sw" style="color:var(--c-${c.id});background:var(--c-${c.id})"></span>${c.name}</label></td>`
-      + `<td class="n" data-k="cnt">0</td><td class="n"><input type="number" min="0" max="20" step="1" value="${c.per}" aria-label="Kräfte je Posten für ${c.name}"></td>`;
-    const cb = tr.querySelector('input[type=checkbox]'), nb = tr.querySelector('input[type=number]');
-    cb.addEventListener('change', () => { c.on = cb.checked; tr.className = c.on ? '' : 'cat-off'; save(); compute(); });
-    nb.addEventListener('input', () => { c.per = Math.max(0, parseInt(nb.value, 10) || 0); save(); compute(); });
-    tb.appendChild(tr);
-  });
-}
-function postTitle(p) { return p.desc ? p.desc.text : (p.names.join(' / ') || roadKind(p.lead)); }
-function renderPanel() {
-  const R = S.r;
+function renderEstimate() {
+  const R = S.r, posts = st.preview;
   $('rv').textContent = fmt(R);
   $('umfang').textContent = 'Umfang ' + fmt(Math.round(2 * Math.PI * R)) + ' m';
   $('flaeche').textContent = 'Fläche ' + (Math.PI * R * R / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' km²';
-  $('nposts').textContent = fmt(st.posts.length);
+  $('nposts').textContent = fmt(posts.length);
   $('ncross').textContent = fmt(st.cuts);
-  $('npeople').textContent = fmt(total(st.posts));
+  $('npeople').textContent = fmt(total(posts));
   $('pcap').innerHTML = S.mode === 'p' ? 'Einsatzkräfte benötigt<br>von ' + fmt(S.avail) + ' verfügbar' : 'Einsatzkräfte<br>gesamt';
+  $('take').disabled = !st.net;
   renderReach();
-  CATS.forEach((c) => { $('cat-' + c.id).querySelector('[data-k=cnt]').textContent = c.on ? st.posts.filter((p) => p.cat === c).length : '–'; });
-  const ul = $('posts'); ul.innerHTML = '';
-  $('print').disabled = !st.posts.length;
-  if (!st.posts.length) { ul.innerHTML = `<li class="empty" style="cursor:default">${!center ? 'Noch kein Mittelpunkt. Adresse oder Koordinaten suchen oder einen Punkt auf der Karte setzen.' : st.net ? (R ? 'Keine Zugänge im gewählten Radius.' : 'Radius über den Regler einstellen.') : 'Für diesen Punkt liegen noch keine Kartendaten vor.'}</li>`; return; }
-  st.posts.forEach((p, i) => {
-    const li = document.createElement('li'); li.tabIndex = 0;
-    li.innerHTML = `<span class="pnum" style="background:var(--c-${p.cat.id})">${p.n}</span><span class="pname">${esc(p.desc.text)}<small>${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</small></span><span class="pp">${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}</span>`;
-    li.addEventListener('click', () => select(i, true));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(i, true); } });
-    ul.appendChild(li);
-  });
 }
 function renderReach() {
   const el = $('reach'); if (S.mode !== 'p' || !st.best) { el.classList.remove('on'); return; }
@@ -188,14 +193,58 @@ function renderChart() {
   s += `<line x1="${X(S.r)}" x2="${X(S.r)}" y1="${CH.pt}" y2="${Y(0)}" style="stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2"/><circle cx="${X(S.r)}" cy="${Y(cur.total)}" r="4" style="fill:var(--thw);stroke:var(--panel);stroke-width:2"/>`;
   el.innerHTML = s;
 }
+
+// ---------- Planen ----------
+function recalc() {
+  if (!st.net) return;
+  if (pl.edited && !confirm('„Neu berechnen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
+  pl.posts = decorate(plan(st.net, pl.radius, opts()).posts, 'berechnet');
+  pl.basis = settingsKey(); pl.edited = false; st.sel = -1; hideInfo();
+  checkSeal(); renderSide(); draw();
+}
+function planHints() {
+  const h = [], sl = st.seal;
+  if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
+  if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
+  if (sl?.unchecked) h.push({ text: 'Die Linie liegt zu nah am Rand der geladenen Daten. Ob sie dicht ist, lässt sich nicht prüfen.', warn: true });
+  else if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true });
+  return h;
+}
+
+// ---------- Seitenbereich ----------
+function renderSide() {
+  showPhase(ui, { hasCenter: !!center, searching, planned: pl.planned });
+  const note = $('ph-leer').querySelector('.note');
+  note.textContent = !center ? 'Adresse, Ort oder Koordinaten suchen oder einen Punkt auf der Karte setzen. Danach schätzt die App ab, wie viele Posten und Kräfte nötig sind, oder du planst gleich selbst.'
+    : st.loading ? 'Lade Kartendaten …' : '';
+  if (ui === 'abschaetzen') renderEstimate();
+  if (ui === 'planen') {
+    if (document.activeElement !== $('ortr')) $('ortr').value = pl.radius;
+    $('recalc').textContent = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen';
+    renderHints($('hintline'), planHints());
+    renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), 'Keine Posten.');
+  }
+  options.counts(shown());
+  renderFoot();
+}
+function renderFoot() {
+  const el = $('sum'), posts = shown();
+  $('print').disabled = ui !== 'planen' || !pl.posts.length;
+  if (ui === 'abschaetzen') { el.innerHTML = `Vorschau: ${fmt(posts.length)} Posten, ${kraefte(total(posts))}. <span class="muted">Zum Planen „Radius übernehmen“.</span>`; return; }
+  if (ui !== 'planen') { el.innerHTML = '<span class="muted">Noch keine Planung</span>'; return; }
+  if (!posts.length) { el.innerHTML = '<span class="muted">Noch keine Posten</span>'; return; }
+  const sl = st.seal;
+  const gap = !sl ? '' : sl.unchecked ? ', <span class="warn">nicht prüfbar</span>' : sl.open ? `, <span class="warn">${fmt(sl.open)} ${sl.open === 1 ? 'Zugang' : 'Zugänge'} offen</span>` : ', alle Zugänge gesperrt';
+  el.innerHTML = `${fmt(posts.length)} Posten, ${kraefte(total(posts))}${gap}`;
+}
 function select(i, focus) {
   st.sel = i;
   const lis = $('posts').children; for (let k = 0; k < lis.length; k++) lis[k].classList.toggle('sel', k === i);
   if (i < 0) { hideInfo(); draw(); return; }
-  const p = st.posts[i];
+  const p = shown()[i];
   if (lis[i] && !focus) lis[i].scrollIntoView({ block: 'nearest' });
   const info = $('info');
-  info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</span><br>Besetzung: ${p.per} ${p.per === 1 ? 'Kraft' : 'Kräfte'}<br>`
+  info.innerHTML = `<button class="x" aria-label="Schließen">×</button><b>Posten ${p.n}</b><br>${esc(p.desc.text)}<br><span style="color:var(--muted)">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}</span><br>Besetzung: ${kraefte(p.per)}<br>`
     + `<span style="font-variant-numeric:tabular-nums">${toGoogle(p.lat, p.lon)}<br>UTMREF ${toUTMREF(p.lat, p.lon)}</span>`;
   info.querySelector('.x').addEventListener('click', () => select(-1));
   info.classList.add('on');
@@ -241,7 +290,7 @@ function resize() { dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H 
 // Rand für die Knopfleiste rechts (40 px + 12 px Abstand), beidseitig, damit der Mittelpunkt mittig bleibt
 const FIT_PAD_X = 56, FIT_PAD_Y = 12;
 function fit() {
-  if (center) { const R = Math.max(S.r, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); }
+  if (center) { const R = Math.max(shownR() || 300, 150) * 1.1 + S.tol; view.cx = 0; view.cy = 0; view.s = Math.max(0.1, Math.min(W - 2 * FIT_PAD_X, H - 2 * FIT_PAD_Y)) / (2 * R); }
   else if (st.ov?.outlines.length && W) { // ohne Mittelpunkt: alle geladenen Regionen
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     for (const o of st.ov.outlines) for (let i = 0; i < o.p.length; i += 2) { a = Math.min(a, o.p[i]); c = Math.max(c, o.p[i]); b = Math.min(b, o.p[i + 1]); d = Math.max(d, o.p[i + 1]); }
@@ -253,7 +302,7 @@ function draw() {
   if (!W) return;
   // Grundkarte aus dem geladenen Ausschnitt, sonst aus den Daten um den Mittelpunkt (ADR-0007)
   const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
-  renderMap(ctx, W, H, dpr, view, base, { pal, R: S.r, tol: S.tol, posts: st.posts, sel: st.sel, labels: true, overview: st.ov, center: !!center });
+  renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center });
   scheduleViewDetail();
   const target = 110 / view.s, steps = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000]; let m = steps[0]; steps.forEach((v) => { if (v <= target) m = v; });
   $('scale').querySelector('i').style.width = (m * view.s) + 'px'; $('scale').querySelector('span').textContent = m >= 1000 ? (m / 1000) + ' km' : m + ' m';
@@ -282,28 +331,37 @@ async function tap(e) {
     setPlacing(false);
     const wx = (x - W / 2) / view.s + view.cx, wy = (y - H / 2) / view.s + view.cy;
     const [lat, lon] = st.proj.toLL(wx, wy);
-    setCenter(lat, lon, 'Gesetzter Punkt', '', { reverse: true });
+    newCenter(lat, lon, 'Gesetzter Punkt', '', { reverse: true });
     return;
   }
   let best = -1, bd = 22 * 22;
-  st.posts.forEach((p, i) => { const dx = (p.x - view.cx) * view.s + W / 2 - x, dy = (p.y - view.cy) * view.s + H / 2 - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
+  shown().forEach((p, i) => { const dx = (p.x - view.cx) * view.s + W / 2 - x, dy = (p.y - view.cy) * view.s + H / 2 - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
   select(best, false);
 }
 function setPlacing(on) { placing = on; $('place').setAttribute('aria-pressed', String(on)); $('placebar').classList.toggle('on', on); cv.classList.toggle('place', on); }
 $('place').onclick = () => setPlacing(!placing);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) setPlacing(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (placing) setPlacing(false);
+  if (searching) { searching = false; $('sugg').classList.remove('on'); renderSide(); }
+});
 $('zin').onclick = () => { zoomAt(W / 2, H / 2, 1.5); draw(); };
 $('zout').onclick = () => { zoomAt(W / 2, H / 2, 1 / 1.5); draw(); };
 $('fit').onclick = fit;
 
-// ---------- Suche (offline im Suchindex, ADR-0006) ----------
+// ---------- Ort: Suche (offline im Suchindex, ADR-0006), Punkt setzen, Ändern ----------
 let results = [];
+$('cbtn').onclick = () => {
+  if (!center) { setPlacing(!placing); return; }
+  searching = !searching; $('sugg').classList.remove('on'); renderSide();
+  if (searching) $('q').focus();
+};
 $('searchform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('q').value.trim(); if (q.length < 2) return;
   const ul = $('sugg');
   const c = parseCoords(q);
-  if (c) { ul.classList.remove('on'); $('q').value = ''; setCenter(c.lat, c.lon, 'Koordinaten', `${toGoogle(c.lat, c.lon)} · UTMREF ${toUTMREF(c.lat, c.lon)}`); return; }
+  if (c) { ul.classList.remove('on'); $('q').value = ''; newCenter(c.lat, c.lon, 'Koordinaten', `${toGoogle(c.lat, c.lon)} · UTMREF ${toUTMREF(c.lat, c.lon)}`); return; }
   ul.classList.add('on');
   if (!API || !regionsUI.regions().length) { ul.innerHTML = '<li style="cursor:default">Für die Suche zuerst eine Region laden.</li>'; return; }
   ul.innerHTML = '<li style="cursor:default">Suche …</li>';
@@ -314,35 +372,58 @@ $('searchform').addEventListener('submit', async (e) => {
   results.forEach((r) => {
     const li = document.createElement('li'); li.setAttribute('role', 'option'); li.tabIndex = 0;
     li.innerHTML = `${esc(r.label)}<small>${esc(r.sub)}</small>`;
-    const go = () => { ul.classList.remove('on'); $('q').value = ''; setCenter(r.lat, r.lon, r.label, r.sub); };
+    const go = () => { ul.classList.remove('on'); $('q').value = ''; newCenter(r.lat, r.lon, r.label, r.sub); };
     li.addEventListener('click', go); li.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go(); });
     ul.appendChild(li);
   });
 });
 
-// ---------- Bedienelemente ----------
+// ---------- Bedienelemente der Modi ----------
+const options = initOptions({ S, save, onChange: settingsChanged });
+/** Einstellungen geändert: im Abschätzen live rechnen, in der Planung nur prüfen und melden (ADR-0007). */
+function settingsChanged() {
+  if (ui === 'abschaetzen') compute();
+  else if (ui === 'planen') { checkSeal(); renderSide(); draw(); }
+}
+$('go-estimate').onclick = () => { setPhase('abschaetzen'); compute(true); fit(); };
+$('go-manual').onclick = () => {
+  const v = parseInt($('manr').value, 10); if (isNaN(v)) return;
+  Object.assign(pl, { radius: clamp(v, 10, 1000), posts: [], basis: null, planned: true, edited: false });
+  setPhase('planen'); fit();
+};
+$('take').onclick = () => {
+  if (pl.edited && !confirm('„Radius übernehmen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
+  pl.radius = S.r; pl.posts = st.preview.map((p) => ({ ...p, origin: 'berechnet' }));
+  pl.basis = settingsKey(); pl.planned = true; pl.edited = false;
+  setPhase('planen');
+};
+$('backplan').onclick = () => { setPhase('planen'); autoFit(); };
+$('reestimate').onclick = () => { S.r = pl.radius; rIn.value = S.r; save(); setPhase('abschaetzen'); compute(true); autoFit(); };
+$('recalc').onclick = recalc;
+$('ortr').addEventListener('input', () => {
+  const v = parseInt($('ortr').value, 10); if (isNaN(v) || v < 10) return;
+  pl.radius = clamp(v, 10, 1000); checkSeal(); renderSide(); draw();
+});
+$('ortr').addEventListener('change', () => { $('ortr').value = pl.radius; autoFit(); });
+
 const rIn = $('r'); rIn.value = S.r; let raf = 0;
 rIn.addEventListener('input', () => { if (S.mode !== 'r') return; S.r = +rIn.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => compute(false)); save(); });
 rIn.addEventListener('change', autoFit);
-function autoFit() { const need = (Math.max(S.r, 150) * 1.15 + S.tol) * 2; if (need * view.s > Math.min(W, H) * 1.05 || need * view.s < Math.min(W, H) * 0.5 || Math.hypot(view.cx, view.cy) * view.s > Math.min(W, H) / 3) fit(); }
+function autoFit() { const need = (Math.max(shownR(), 150) * 1.15 + S.tol) * 2; if (need * view.s > Math.min(W, H) * 1.05 || need * view.s < Math.min(W, H) * 0.5 || Math.hypot(view.cx, view.cy) * view.s > Math.min(W, H) / 3) fit(); }
 function applyModeUI() { const p = S.mode === 'p'; $('m-r').setAttribute('aria-pressed', String(!p)); $('m-p').setAttribute('aria-pressed', String(p)); $('budget').classList.toggle('on', p); rIn.disabled = p; $('rlabel').textContent = p ? 'Erreichbarer Radius' : 'Sperrradius'; $('chart').style.cursor = p ? 'default' : 'pointer'; }
 function setMode(m) { S.mode = m; applyModeUI(); save(); compute(false); autoFit(); }
 $('m-r').onclick = () => setMode('r'); $('m-p').onclick = () => setMode('p');
 const availEl = $('avail'); availEl.value = S.avail;
 availEl.addEventListener('input', () => { const v = parseInt(availEl.value, 10); if (isNaN(v)) return; S.avail = Math.max(0, v); save(); compute(false); autoFit(); });
-$('chart').addEventListener('click', (e) => { if (S.mode !== 'r') return; const b = e.currentTarget.getBoundingClientRect(), vx = (e.clientX - b.left) / b.width * CH.w; S.r = Math.round(Math.min(1000, Math.max(0, (vx - CH.pl) / (CH.w - CH.pl - CH.pr) * 1000)) / 10) * 10; rIn.value = S.r; save(); compute(false); autoFit(); });
-function bindNum(id, key, min, max) { const el = $(id); el.value = S[key]; el.addEventListener('input', () => { const v = parseFloat(el.value); if (isNaN(v)) return; S[key] = Math.min(max, Math.max(min, v)); save(); compute(); }); }
-bindNum('tol', 'tol', 0, 100); bindNum('merge', 'merge', 0, 50); bindNum('minper', 'minPer', 0, 10);
-$('bt').checked = !!S.bt; $('bt').addEventListener('change', (e) => { S.bt = e.target.checked; save(); compute(); });
-$('bthelp').addEventListener('click', (e) => { e.preventDefault(); const t = $('bttext'), on = !t.classList.contains('on'); t.classList.toggle('on', on); e.currentTarget.setAttribute('aria-expanded', String(on)); });
+$('chart').addEventListener('click', (e) => { if (S.mode !== 'r') return; const b = e.currentTarget.getBoundingClientRect(), vx = (e.clientX - b.left) / b.width * CH.w; S.r = Math.round(clamp((vx - CH.pl) / (CH.w - CH.pl - CH.pr) * 1000, 0, 1000) / 10) * 10; rIn.value = S.r; save(); compute(false); autoFit(); });
 $('withmaps').checked = !!S.withMaps; $('withmaps').addEventListener('change', (e) => { S.withMaps = e.target.checked; save(); });
 $('print').addEventListener('click', () => {
-  if (!st.posts.length) return;
-  openPrintWindow({ posts: st.posts, data: st.data, center, R: S.r, tol: S.tol, withMaps: S.withMaps });
+  if (ui !== 'planen' || !pl.posts.length) return;
+  openPrintWindow({ posts: pl.posts, data: st.data, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps });
 });
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)');
-const onScheme = () => { pal = paletteFromCSS(); buildCatTable(); renderPanel(); draw(); };
+const onScheme = () => { pal = paletteFromCSS(); options.rebuild(); renderSide(); draw(); };
 mq.addEventListener?.('change', onScheme);
 window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(wrap);
@@ -364,8 +445,9 @@ async function regionsChanged() {
   else { $('loading').className = 'loading'; draw(); }
 }
 
-buildCatTable(); applyModeUI(); resize(); renderPanel();
-$('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = 'Adresse oder Koordinaten suchen oder einen Punkt auf der Karte setzen';
+applyModeUI(); resize();
+$('clabel').textContent = 'Kein Mittelpunkt'; $('csub').textContent = '';
+setPhase('leer');
 if (!API) {
   const L = $('loading'); L.className = 'loading on failed';
   L.innerHTML = '<div><b>Die Absperrplanung läuft als App.</b> Ohne die App hat diese Seite keine Kartendaten. Wie man sie startet, steht im README.</div>';

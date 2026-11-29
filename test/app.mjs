@@ -76,6 +76,8 @@ await until(`document.querySelector('#sugg li[role=option]')`);
 const hit = await ev(`document.querySelector('#sugg li[role=option]')?.innerText.replace(/\\n/g, ' | ')`);
 ok(!!hit, `Suche „${ADRESSE}“: ${hit}`);
 await ev(`(() => { document.querySelector('#sugg li[role=option]').click(); return 1; })()`);
+await until(`document.getElementById('ph-wahl').classList.contains('on')`);
+await ev(`(document.getElementById('go-estimate').click(), 1)`);
 await until(`document.getElementById('nposts').textContent !== '0'`);
 const posts = +(await ev(`document.getElementById('nposts').textContent`));
 ok(posts > 0, `Posten bei 300 m: ${posts}, Einsatzkräfte ${await ev(`document.getElementById('npeople').textContent`)}`);
@@ -85,19 +87,25 @@ const netLog = () => (existsSync(join(userData, 'netz.log')) ? readFileSync(join
 const before = netLog().length;
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(RAND)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.getElementById('status').className.includes('err')`, 20000);
-const rand = await ev(`({ status: document.getElementById('status').innerText.replace(/\\n/g, ' | '), posten: document.getElementById('nposts').textContent })`);
-ok(rand.status.includes('Hier rechnet die App nicht') && rand.posten === '0', `Regionsrand bei ${RAND}: ${rand.status}`);
+const rand = await ev(`({ status: document.getElementById('status').innerText.replace(/\\n/g, ' | '), leer: document.getElementById('ph-leer').classList.contains('on') })`);
+ok(rand.status.includes('Hier rechnet die App nicht') && rand.leer, `Regionsrand bei ${RAND}: ${rand.status}`);
 ok(netLog().length === before, `Planen am Regionsrand ohne Anfrage ins Netz (${netLog().length - before} neue Einträge in netz.log)`);
 
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(UTMREF)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
-await until(`document.getElementById('csub').textContent.includes('UTMREF') && document.getElementById('nposts').textContent !== '0'`);
+await until(`document.getElementById('csub').textContent.includes('UTMREF') && document.getElementById('ph-wahl').classList.contains('on')`);
+await ev(`(document.getElementById('go-estimate').click(), 1)`);
 ok(await ev(`document.getElementById('csub').textContent.includes(${JSON.stringify(UTMREF)})`), `UTMREF ${UTMREF} gesetzt, ${await ev(`document.getElementById('nposts').textContent`)} Posten`);
 
 // Druckfenster mit Handkarten
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(ADRESSE)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.querySelector('#sugg li[role=option]')`);
 await ev(`(() => { document.querySelector('#sugg li[role=option]').click(); return 1; })()`);
+await until(`document.getElementById('ph-wahl').classList.contains('on')`);
+await ev(`(document.getElementById('go-estimate').click(), 1)`);
 await until(`document.getElementById('nposts').textContent === '${posts}' && document.getElementById('datasrc').textContent`);
+await ev(`(document.getElementById('take').click(), 1)`);
+await until(`document.getElementById('ph-planen').classList.contains('on')`);
+ok(await ev(`document.getElementById('posts').children.length === ${posts} && document.getElementById('sum').textContent.includes('alle Zugänge gesperrt')`), `Radius übernommen: ${await ev(`document.getElementById('sum').textContent`)}`);
 await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); document.getElementById('print').click(); return 1; })()`);
 let pop; for (let i = 0; i < 40 && !pop; i++) { await sleep(250); pop = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && !x.url.startsWith('app://') && !x.url.startsWith('devtools')); }
 ok(!!pop, 'Druckfenster geöffnet');
