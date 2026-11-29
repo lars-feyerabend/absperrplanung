@@ -1,6 +1,6 @@
 # ADR-0003: Nur Dienste mit Betreiber und Servern in der EU, vorzugsweise Deutschland
 
-- **Status:** Angenommen; Nachtrag 15.11.2026: Lizenzlink zu openstreetmap.org bleibt (Maintainer)
+- **Status:** Angenommen; Nachtrag 15.11.2026: Lizenzlink zu openstreetmap.org bleibt (Maintainer); Nachtrag 29.11.2026: Großbritannien zugelassen (Maintainer)
 - **Datum:** 15.11.2026
 - **Entschieden von:** Maintainer („verwende auf jeden Fall nur APIs aus der EU, vorzugsweise Deutschland. Bezugspunkte zu Nicht-EU-Ländern sind absolut tabu“); Auswahl der Ersatzdienste durch Claude
 - **Quelle:** Sitzung vom 15.11.2026; Prüfung der IP-Adressen über die RIPE-Datenbank am selben Tag
@@ -34,3 +34,11 @@ Der übergebene Stand nutzte Dienste außerhalb der EU: den Overpass-Server `map
 ## Nachtrag 15.11.2026
 
 Der Maintainer hat entschieden, dass der Lizenzlink auf `https://www.openstreetmap.org/copyright` bleibt. Er ist die einzige zulässige Ausnahme von der Regel dieses ADR, weil er ein Lizenzhinweis ist und die App über ihn keine Daten lädt oder sendet. Weitere Ausnahmen gibt es nicht.
+
+## Nachtrag 29.11.2026
+
+Anlass war die Frage, ob vorgerenderte Kartenkacheln das Laden beim Start beschleunigen. Die Kacheln, die in einem früheren Projekt schnell luden, kamen von `tile.openstreetmap.org` (OpenStreetMap Foundation, Großbritannien) und von CARTO (Sitz in Spanien). Der Maintainer dazu: „großbritannien und spanien ist auch okay. lass uns das einfach sauber in der readme vermerken.“
+
+- **Großbritannien ist zugelassen.** Die Regel lautet jetzt: Betreiber und Server in der EU oder in Großbritannien, vorzugsweise Deutschland. Damit ist der Lizenzlink keine Ausnahme mehr. Der Satz „Weitere Ausnahmen gibt es nicht“ aus dem Nachtrag vom 15.11.2026 ist dadurch überholt.
+- **Spanien** liegt in der EU und war schon zugelassen.
+- ⚠️ **Offen:** Beide genannten Kachelquellen werden über Fastly ausgeliefert, ein Netz eines Anbieters aus den USA. Das zeigen die Antwortköpfe vom 29.11.2026 (`x-served-by: cache-fra-…`, `via: 1.1 varnish`); ausgeliefert wurde aus Frankfurt. Aus demselben Grund wurde am 15.11.2026 Nominatim ersetzt. Ob ein solches Netz zulässig ist, entscheidet der Maintainer; bis dahin ist keine dieser Quellen im Einsatz. `tile.openstreetmap.de` (FOSSGIS e.V.) antwortete am selben Tag direkt, ohne ein solches Netz; Serverstandort und RIPE-Eintrag sind noch nicht geprüft.

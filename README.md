@@ -18,7 +18,9 @@ Die Druckansicht lässt sich kopflos als PDF erzeugen, bei laufender Vorschau: `
 
 ## Externe Dienste
 
-🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu Ländern außerhalb der EU sind ausgeschlossen (Festlegung Maintainer, 15.11.2026, ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.
+🔴 **Die App nutzt ausschließlich Dienste, deren Betreiber und Server in der EU oder in Großbritannien sitzen, vorzugsweise in Deutschland.** Dienste mit Bezug zu anderen Ländern sind ausgeschlossen. Festgelegt vom Maintainer am 15.11.2026 für die EU, am 29.11.2026 um Großbritannien erweitert (ADR-0003). Ein neuer Dienst kommt erst nach Prüfung von Betreiber und Serverstandort in diese Liste und in den Code.
+
+⚠️ **Noch nicht entschieden:** Dienste mit Betreiber in der EU oder in Großbritannien, die über das Netz eines Anbieters aus den USA ausgeliefert werden. Beispiele sind die Kartenkacheln von `tile.openstreetmap.org` und von CARTO, beide über Fastly (geprüft am 29.11.2026 an den Antwortköpfen, Auslieferung aus Frankfurt). Solche Dienste sind bis zu einer Entscheidung nicht im Einsatz.
 
 | Dienst | Wofür | Betreiber | Server | Adresse im Code |
 |---|---|---|---|---|
@@ -32,7 +34,7 @@ Serverstandorte geprüft am 15.11.2026 über die IP-Adressen und die RIPE-Datenb
 
 **Nicht verwendet:** keine Schriftdienste (Barlow liegt unter `fonts/` im Repository, Lizenz SIL OFL 1.1 in `fonts/OFL.txt`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps, die App ruft Google nicht auf), keine Analyse- oder Werbedienste, keine Kachelserver (die Karte zeichnet die App selbst).
 
-⚠️ **Einziger Verweis außerhalb der EU:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Er bleibt als einzige Ausnahme (Entscheidung des Maintainers, 15.11.2026, ADR-0003).
+**Lizenzlink:** Der Lizenzhinweis unten rechts auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright`, die Lizenzseite der OpenStreetMap Foundation (Großbritannien). Die App lädt von dort nichts; der Link ist der Hinweis, den die Lizenz der Kartendaten (ODbL) verlangt, und auch OpenStreetMap Deutschland verlinkt genau dorthin. Am 15.11.2026 blieb er als einzige Ausnahme; seit dem 29.11.2026 fällt er unter die Regel oben (ADR-0003).
 
 Die Kartendaten selbst stammen aus OpenStreetMap, einem weltweiten Gemeinschaftsprojekt; die App bezieht sie ausschließlich über die Server oben.
 
