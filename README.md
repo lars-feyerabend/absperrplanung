@@ -91,6 +91,10 @@ Den Seitenbereich mit Postenliste und Markierungen blendet der Knopf rechts oben
 
 **Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel. Beim Öffnen bleibt die bisherige Planung samt Speicherziel aktiv, bis die neue Datei und ihre Kartendaten bereit sind. Fehlt eine Region, nennt die App die wartende Datei. Sobald die Region geladen ist, setzt sie das Öffnen fort.
 
+Die Berechnungseinstellungen einer geöffneten Datei gelten für diese Planung. Wer dort Optionen ändert, speichert sie mit der Planung. Bei einem neuen Mittelpunkt gelten wieder die persönlichen Standardwerte. Überschreitet eine Datei die Mengengrenzen für Posten, Kräfte, Wegreferenzen, Markierungen oder Druck, nennt die App den Grund und lässt die bisherige Planung geöffnet.
+
+**Dichtheit nicht prüfbar.** Dieser Hinweis erscheint, wenn eine gespeicherte Wegzuordnung nicht zur Position des Postens passt, die Linie zu nah am Datenrand liegt oder das berücksichtigte Wegenetz schon ohne Posten keinen inneren Knoten mit dem äußeren Rand verbindet. Der Grund steht auch auf Lageübersicht, Postenliste und Handkarten. Einen Posten mit ungeklärter Zuordnung kann man prüfen und neu setzen. Die vorläufigen Grenzen stehen in [ADR-0010 (Planimport und Prüfung der Dichtheit)](docs/adr/0010-planimport-und-dichtheit.md).
+
 ## Selbst bauen und entwickeln
 
 Voraussetzungen: Node 18 oder neuer, Git und osmium-tool.
