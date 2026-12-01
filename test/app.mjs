@@ -319,6 +319,12 @@ async function connectPreview(exclude) {
   void pev('window.close()'); pw.close();
 }
 
+// Der Test löscht nur die Region im eigenen temporären Datenordner.
+ok(await ev(`window.absperr.remove(${JSON.stringify(region.id)})`), 'Installierte Region über die App gelöscht.');
+ok((await ev('window.absperr.regions()')).length === 0 &&
+  !existsSync(join(userData, 'regionen', region.id.replace(/[^a-z0-9_-]/gi, '_'))),
+  'Nach dem Löschen fehlt die Region im Bestand und auf der Platte.');
+
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur Verbindungen zu Geofabrik
 clearInterval(sampler); sample();
 const log = join(userData, 'netzsperre.log');
