@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { buildArea } from '../src/osm.js';
 import { buildNetwork, plan, seal, postAt, toPlanPosts, fromPlanPosts, numberPosts } from '../src/plan.js';
-import { emptyPlan, createHistory, serialize, parse } from '../src/planung.js';
+import { emptyPlan, createHistory, serialize, parse, PLAN_LIMITS } from '../src/planung.js';
+import { cellsInBox } from '../src/region.js';
+import assert from 'node:assert/strict';
 import { newMark, project, hitMark, hitHandle, insertVertex } from '../src/marks.js';
 
 const LAT = 50.7573888, LON = 6.1592696;
@@ -32,7 +34,8 @@ for (let R = 50; R <= 1000; R += 50) {
   if (seal(net, back, R, OPTS.tol).open) lostSeal++;
   const file = serialize({ ...emptyPlan(), center: { lat: LAT, lon: LON, label: 'Test' }, radius: R, posts: toPlanPosts(posts, net, P) }, OPTS);
   const reopened = fromPlanPosts(parse(file).plan.posts, net, P, { minPer: 2, R });
-  if (seal(net, reopened, R, OPTS.tol).open) roundTrip++;
+  const result = seal(net, reopened, R, OPTS.tol);
+  if (result.open || result.unchecked) roundTrip++;
 }
 ok(lostSeal === 0, `Übernahme berechneter Posten: bei ${lostSeal} Radien offene Zugänge`);
 ok(roundTrip === 0, `Speichern und Öffnen: bei ${roundTrip} Radien offene Zugänge`);
@@ -83,6 +86,78 @@ for (const [R2, R] of [[500, 300], [700, 400], [400, 250], [200, 300]]) {
   const back = fromPlanPosts(pp, net, P, { minPer: 2, R });
   ok(back[i].lost, 'Posten mit fehlendem Knoten ist als verloren markiert');
   ok(seal(net, back, R, OPTS.tol).open >= 1, 'Verlorener Posten ergibt eine offene Lücke');
+  assert.ok(seal(net, back, R, OPTS.tol).unchecked);
+  assert.deepEqual(toPlanPosts(back, net, P)[i].blocks, pp[i].blocks);
+}
+
+// Eine echte mehrteilige Kreuzung und ihre äußeren Abzweige bleiben beim Öffnen erhalten.
+{
+  const area = net.areas.find((a) => a.members.length > 1);
+  const post = postAt(net, area.x, area.y);
+  const [stored] = toPlanPosts([post], net, P);
+  const file = (posts) => JSON.stringify({ app: 'absperrplanung', format: 1, center: { lat: LAT, lon: LON }, posts });
+  const restore = (pp) => fromPlanPosts(parse(file([pp])).plan.posts, net, P)[0];
+  const back = restore(stored);
+  assert.equal(back.junction.size, area.members.length);
+  assert.equal(back.members.length, post.members.length);
+  assert.ok(!back.lost);
+  const moved = restore({ ...stored, lat: P.toLL(area.x, area.y + PLAN_LIMITS.referenceDistance + 50)[0] });
+  assert.ok(moved.lost && !moved.members.length);
+  const repeated = restore({ ...stored, blocks: { nodes: [[net.keys[area.v], net.keys[area.v]]] } });
+  assert.ok(repeated.lost && !repeated.members.length);
+
+  const k = net.adj[area.v][0], pair = [net.keys[net.sa[k]], net.keys[net.sb[k]]];
+  const [lat, lon] = P.toLL(10000, 10000);
+  const distant = restore({ lat, lon, blocks: { segs: [pair] } });
+  assert.ok(distant.lost && !distant.members.length);
+  // Auch eine sonst dichte Linie bleibt mit einer ungeklärten Referenz prüfbedürftig.
+  assert.ok(seal(net, [...plan(net, 300, OPTS).posts, distant], 300, 25).unchecked);
+  const legacy = restore({ lat, lon });
+  assert.ok(legacy.free && legacy.lost && legacy.per === 2);
+  assert.ok(restore(toPlanPosts([legacy], net, P)[0]).lost);
+  const free = restore({ lat, lon, origin: 'hand', blocks: { segs: [], nodes: [] } });
+  assert.ok(free.free && !free.lost);
+}
+
+// Die Gegenprobe berücksichtigt nur eingeschaltete Wegearten und die gewählte Brückenregel.
+{
+  const road = (points, tags = {}) => ({ hw: 'residential', nodes: points.map(String), p: points.flatMap((x) => [x, 0]), ...tags });
+  const check = (roads, opts) => seal(buildNetwork({ roads }), [], 300, 25, opts);
+  for (const roads of [[], [road([0])], [road([0, 100])], [road([1200, 1700])],
+    [road([0, 100]), road([1200, 1700])], [road([0, 1700], { hw: 'motorway' })]]) {
+    assert.ok(check(roads).unchecked);
+  }
+  const bridge = [road([0, 1700], { bridge: true })];
+  assert.ok(check(bridge, { bt: true }).unchecked);
+  const open = check(bridge, { bt: false });
+  assert.ok(!open.unchecked && open.open === 1);
+}
+
+// Die Mengenprüfung zählt den Aufwand der ganzen Datei, auch über mehrere Posten und Markierungen hinweg.
+{
+  const L = PLAN_LIMITS, post = { lat: LAT, lon: LON, per: L.peoplePerPost };
+  const read = (part) => parse(JSON.stringify({ app: 'absperrplanung', format: 1, ...part }));
+  const rejects = (part) => assert.throws(() => read(part), Error);
+  assert.equal(read({ posts: [post] }).plan.posts[0].per, L.peoplePerPost);
+  for (const per of [-1, 1.5, '2', L.peoplePerPost + 1]) rejects({ posts: [{ ...post, per }] });
+  rejects({ posts: Array(L.posts + 1).fill(post) });
+  rejects({ posts: Array(Math.floor(L.nameFieldsPerList / L.peoplePerPost) + 1).fill(post) });
+  rejects({ posts: [{ ...post, lat: 91 }] });
+  rejects({ posts: [{ ...post, blocks: { segs: ['kein Abschnitt'] } }] });
+  rejects({ posts: [{ ...post, blocks: { nodes: [['unbekannt']] } }] });
+  const key = net.keys[0];
+  const refs = (length) => ({ ...post, per: 1, blocks: { nodes: [Array(length).fill(key)] } });
+  rejects({ posts: [refs(L.nodeKeysPerPost + 1)] });
+  rejects({ posts: Array(Math.floor(L.nodeKeysTotal / L.nodeKeysPerPost) + 1).fill(refs(L.nodeKeysPerPost)) });
+  rejects({ marks: Array(L.marks + 1).fill({}) });
+  const mark = { kind: 'linie', pts: Array(L.pointsPerMark).fill([LAT, LON]) };
+  rejects({ marks: Array(Math.floor(L.pointsTotal / L.pointsPerMark) + 1).fill(mark) });
+  rejects({ settings: { minPer: 0.5 } });
+  rejects({ settings: { cats: [{ id: 'main', on: true, per: L.peoplePerPost + 1 }] } });
+  rejects({ settings: { cats: Array(L.categories + 1).fill({}) } });
+  rejects({ daten: Array(L.regions + 1).fill({}) });
+  assert.equal(cellsInBox(-80, -170, 80, 170, L.printCells), null);
+  assert.deepEqual(cellsInBox(LAT, LON, LAT, LON, 1), cellsInBox(LAT, LON, LAT, LON));
 }
 
 // Markierungen: Treffer, Anfasser, Eckpunkt einfügen
