@@ -15,7 +15,7 @@ Die Absperrplanung selbst steht unter der EUPL-1.2 (Datei `LICENSE`). Diese Best
 
 ## Kartendaten
 
-Die Kartendaten stammen aus OpenStreetMap und stehen unter der Open Database License (ODbL) 1.0: © OpenStreetMap-Mitwirkende, https://www.openstreetmap.org/copyright. Die App lädt sie als Auszug von der Geofabrik GmbH (Karlsruhe) und bereitet sie auf dem eigenen Rechner auf. Das Repository und die Builds enthalten keine Kartendaten, außer einer gespeicherten Abfrage um den THW OV Aachen für die Tests (`test/daten/`, Stand 15.11.2026).
+Die Kartendaten stammen aus OpenStreetMap und stehen unter der Open Database License (ODbL) 1.0: © OpenStreetMap-Mitwirkende, https://www.openstreetmap.org/copyright. Die App lädt sie als Auszug von der Geofabrik GmbH (Karlsruhe) und bereitet sie auf dem eigenen Rechner auf. Das Repository enthält zwei Testdatensätze um den THW OV Aachen: die gespeicherte Abfrage unter `test/daten/` (15.11.2026) und den Ausschnitt `test/fixtures/aachen.osm.pbf`, erzeugt mit `osmium extract` und dem Umriss `aachen.poly` aus dem Geofabrik-Auszug für den Regierungsbezirk Köln (Datenstand 28.11.2026). Für beide gilt die ODbL 1.0. Die App-Pakete enthalten keine Testdaten.
 
 ## Pflichten beim Weitergeben der Builds
 

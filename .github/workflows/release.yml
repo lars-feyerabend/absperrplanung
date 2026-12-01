@@ -7,16 +7,21 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-  # Probelauf ohne Release, wenn ein Pull Request den Bau ändert (workflow_dispatch geht erst, wenn die Datei in main liegt)
+    inputs:
+      full_smoke:
+        description: 'Auch DMG, NSIS-Installer und AppImage mit der App prüfen'
+        type: boolean
+        default: false
+  # Auch reine Updates einer GitHub Action durch Dependabot bekommen den Linux-Rauchtest.
   pull_request:
-    paths: ['.github/workflows/release.yml', 'tools/build-osmium.sh', 'package.json', 'package-lock.json']
+    paths: ['.github/workflows/**', 'tools/build-osmium.sh', 'package.json', 'package-lock.json', 'test/release-smoke.mjs', 'test/fixtures/**']
 
 permissions:
   contents: read
 
 jobs:
-  osmium:
-    name: osmium ${{ matrix.platform }}
+  app:
+    name: App ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,20 +56,6 @@ jobs:
           path: vendor
           if-no-files-found: error
 
-  app:
-    name: App ${{ matrix.platform }}
-    needs: osmium
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-2022, platform: win32-x64 }
-          - { os: macos-15, platform: darwin-arm64 }
-          - { os: ubuntu-22.04, platform: linux-x64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -77,16 +68,6 @@ jobs:
         run: |
           v="v$(node -p "require('./package.json').version")"
           if [ "$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME passt nicht zur Version $v in package.json"; exit 1; fi
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: osmium-${{ matrix.platform }}
-          path: vendor
-      # download-artifact setzt beim Entpacken keine Dateirechte. Ohne diesen Schritt fehlt osmium im Paket das
-      # Ausführungsrecht, und die App scheitert beim Laden einer Region mit EACCES (Release 1.0.0 auf macOS und Linux).
-      - name: osmium ausführbar machen
-        if: runner.os != 'Windows'
-        shell: bash
-        run: chmod +x vendor/osmium/*/osmium
       - name: App paketieren
         shell: bash
         env:
@@ -104,6 +85,39 @@ jobs:
             if [ "$RUNNER_OS" != Windows ] && [ ! -x "$f" ]; then echo "$f ist nicht ausführbar."; exit 1; fi
             "$f" --version
           done
+      - name: Linux-Rauchtest ohne Installer
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node test/release-smoke.mjs dist/linux-unpacked/absperrplanung dist/linux-unpacked/resources/bin/linux-x64/osmium
+      - name: AppImage starten und prüfen
+        if: runner.os == 'Linux' && (github.event_name == 'push' || inputs.full_smoke)
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libfuse2
+          images=("$PWD"/dist/*.AppImage)
+          image="${images[0]}"
+          cd "$RUNNER_TEMP"
+          "$image" --appimage-extract resources/bin/linux-x64/osmium
+          xvfb-run -a node "$GITHUB_WORKSPACE/test/release-smoke.mjs" "$image" squashfs-root/resources/bin/linux-x64/osmium
+      - name: DMG einhängen und App starten
+        if: runner.os == 'macOS' && (github.event_name == 'push' || inputs.full_smoke)
+        shell: bash
+        run: |
+          mount="$RUNNER_TEMP/dmg"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Absperrplanung.app/Contents"
+          node test/release-smoke.mjs "$app/MacOS/Absperrplanung" "$app/Resources/bin/darwin-arm64/osmium"
+      - name: NSIS-Paket still installieren und App starten
+        if: runner.os == 'Windows' && (github.event_name == 'push' || inputs.full_smoke)
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Paketprobe'
+          $installer = Get-Item dist/*.exe
+          $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$dest" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installation fehlgeschlagen ($($process.ExitCode))." }
+          node test/release-smoke.mjs "$dest/Absperrplanung.exe" "$dest/resources/bin/win32-x64/osmium.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-${{ matrix.platform }}
@@ -116,7 +130,7 @@ jobs:
   release:
     name: Release veröffentlichen
     needs: app
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
