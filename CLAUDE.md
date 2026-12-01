@@ -11,7 +11,7 @@ Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.1
 ## Aufbau
 
 ```
-electron/main.mjs       Hauptprozess: Fenster, Protokoll app://, Netzsperre, Druckfenster
+electron/main.mjs       Hauptprozess: Fenster, Protokoll app://, Netzsperre, bestätigtes Speicherziel und Zuordnung der Druckfenster
 electron/preload.cjs    Schnittstelle window.absperr zur Oberfläche
 electron/regions.mjs    Regionen: Geofabrik-Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
 electron/worker.mjs     Hintergrundprozess für osmium und den Aufbau
@@ -45,7 +45,7 @@ LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften,
 npm run app          # startet die Electron-App (vorher npm install; osmium muss installiert sein)
 npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader, Suche
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
-REGION_PBF=<auszug.osm.pbf> npm run test:app   # App von außen prüfen, nur außerhalb der Sandbox
+REGION_PBF=<auszug.osm.pbf> npm run test:app   # App und PDF-Inhalte mit pdftotext prüfen, nur außerhalb der Sandbox
 REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
 npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 ```

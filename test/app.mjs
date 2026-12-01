@@ -8,7 +8,8 @@
 //   „50.7700, 6.0300“ bei Vaals), UTMREF (Standard Kölner Dom).
 // Läuft nur außerhalb der Sandbox von Claude Code, weil Electron Mach-Ports und lsof Prozessdaten braucht.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +25,16 @@ const PORT = 9335;
 if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`Port ${PORT} ist belegt; eine ältere Test-Instanz läuft noch. Bitte beenden.`); process.exit(2); }
 const userData = mkdtempSync(join(tmpdir(), 'absperr-test-'));
 // Planungsdatei außerhalb des Datenordners; ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge
-const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-')), PLANFILE = join(planDir, 'test.absperrplanung'), PDFFILE = join(planDir, 'test.pdf');
-const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore', env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE, ABSPERR_TEST_PDFFILE: PDFFILE } });
+const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-'));
+const PLANFILE = join(planDir, 'A.absperrplanung'), SECOND_PLAN = join(planDir, 'B.absperrplanung');
+const pdfA = join(planDir, 'A.pdf'), pdfB = join(planDir, 'B.pdf'), pdfAgain = join(planDir, 'A2.pdf');
+const closeWarning = join(planDir, 'schliesswarnung');
+const electron = createRequire(import.meta.url)('electron');
+const app = spawn(electron, [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], {
+  stdio: 'ignore',
+  env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE, ABSPERR_TEST_OPENFILE: SECOND_PLAN,
+    ABSPERR_TEST_PDFFILES: JSON.stringify([pdfB, pdfA, pdfAgain]), ABSPERR_TEST_CLOSE_WARNING: closeWarning },
+});
 // Die App immer beenden, auch wenn der Test abbricht
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
 process.on('exit', cleanup); process.on('uncaughtException', (e) => { console.error(e); cleanup(); process.exit(1); });
@@ -45,6 +54,7 @@ const sampler = setInterval(sample, 300);
 
 async function connect() {
   for (let i = 0; i < 60; i++) {
+    if (app.exitCode !== null || app.signalCode) throw new Error(`Electron endete beim Start (${app.signalCode || app.exitCode}).`);
     try { const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); const t = list.find((x) => x.type === 'page' && x.url.startsWith('app://')); if (t) return t; } catch { /* startet noch */ }
     await sleep(500);
   }
@@ -52,11 +62,14 @@ async function connect() {
 }
 const target = await connect();
 const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r));
-let id = 0; const pend = new Map(), errors = [];
+let id = 0; const pend = new Map(), errors = [], dialogs = [];
 ws.addEventListener('message', (m) => {
   const d = JSON.parse(m.data);
   if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description);
-  if (d.method === 'Page.javascriptDialogOpening') ws.send(JSON.stringify({ id: ++id, method: 'Page.handleJavaScriptDialog', params: { accept: true } })); // Rückfragen bestätigen
+  if (d.method === 'Page.javascriptDialogOpening') {
+    dialogs.push(d.params.message);
+    ws.send(JSON.stringify({ id: ++id, method: 'Page.handleJavaScriptDialog', params: { accept: true } }));
+  }
   if (pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); }
 });
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
@@ -76,6 +89,23 @@ ok(await ev(`document.getElementById('welcome').open && !document.getElementById
 ok(await ev(`document.getElementById('clabel').textContent === 'Kein Mittelpunkt'`), 'kein vorbelegter Mittelpunkt');
 ok(await ev(`document.documentElement.scrollHeight === innerHeight`), 'Fenster ohne Bildlauf (geschlossene Dialoge belegen keinen Platz)');
 
+// Die wartende Planung verwendet denselben Auszug wie der übrige Test. Eine Installation genügt.
+writeFileSync(SECOND_PLAN, JSON.stringify({ app: 'absperrplanung', format: 1, center: { lat: 50.9413, lon: 6.9583, label: 'Regionsprobe' } }));
+const openFile = () => ev(`(document.getElementById('openbtn').click(), 1)`);
+const saveFile = () => ev(`(document.getElementById('savebtn').click(), 1)`);
+await openFile();
+ok(await until(`!document.getElementById('pendingfile').hidden`) && await ev(`document.getElementById('pendingactive').textContent.includes('keine Planung')`), 'Vor der ersten Region wartet die gewählte Datei, während kein Dokument aktiv ist.');
+// Die Übersicht erscheint nach der Installation, bevor die wartende Datei ihren Mittelpunkt einsetzt.
+await ev(`(() => {
+  const bar = document.getElementById('placebar');
+  const observer = new MutationObserver(() => {
+    if (bar.classList.contains('on') && !document.getElementById('welcome').open && document.getElementById('searchform').offsetParent) {
+      window.__sawOverview = true; observer.disconnect();
+    }
+  });
+  observer.observe(bar, { attributes: true });
+  return 1;
+})()`);
 const t0 = Date.now();
 if (process.env.DEBUG) await ev(`(() => { window.__changed = 0; window.absperr.onChanged(() => { window.__changed++; }); return 1; })()`);
 const region = await ev(`await window.absperr.importFile(${JSON.stringify(PBF)})`);
@@ -83,8 +113,8 @@ if (process.env.DEBUG) { await sleep(1500); console.log('Meldung angekommen:', a
 ok(region?.id, `Auszug übernommen in ${Math.round((Date.now() - t0) / 1000)} s (${region?.name})`);
 await until(`document.getElementById('regbtn').textContent.includes('(1)')`);
 if (process.env.DEBUG) console.log('Zustand nach Übernahme:', JSON.stringify(await ev(`({ btn: document.getElementById('regbtn').textContent, loading: document.getElementById('loading').className, bar: document.getElementById('placebar').className })`)), errors);
-await until(`document.getElementById('placebar').classList.contains('on')`);
-ok(await ev(`document.getElementById('placebar').classList.contains('on') && !document.getElementById('welcome').open && !!document.getElementById('searchform').offsetParent`), 'Übersichtskarte mit Hinweis „Punkt setzen“, Willkommensdialog zu, Suche sichtbar');
+ok(await until(`document.title.startsWith('B.absperrplanung') && document.getElementById('clabel').textContent === 'Regionsprobe'`, 20000), 'Nach der Installation öffnet die wartende Datei automatisch.');
+ok(await ev('window.__sawOverview'), 'Nach der Installation erscheint die Übersicht, der Willkommensdialog schließt und die Suche ist sichtbar.');
 
 await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(ADRESSE)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
 await until(`document.querySelector('#sugg li[role=option]')`);
@@ -175,23 +205,65 @@ const file = existsSync(PLANFILE) ? JSON.parse(readFileSync(PLANFILE, 'utf8')) :
 ok(file && file.app === 'absperrplanung' && file.posts.length === nPosts && file.marks.length === 2, `Planung gespeichert: ${file ? `${file.posts.length} Posten, ${file.marks.length} Markierungen` : 'keine Datei'}`);
 await ev(`(document.querySelectorAll('#marks li')[0].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(200);
 ok((await ev('document.title')).startsWith('•'), `Ungespeicherte Änderung im Fenstertitel: ${await ev('document.title')}`);
-await ev(`(document.getElementById('openbtn').click(), 1)`);
-await until(`document.getElementById('flash').textContent.includes('geöffnet') && document.getElementById('ph-planen').classList.contains('on')`, 20000);
-ok((await markNames()).length === 2 && await ev(`document.querySelectorAll('#posts li').length`) === nPosts && (await sumText()).includes('alle Zugänge gesperrt') && !(await ev('document.title')).startsWith('•'), `Planung wieder geöffnet: ${await sumText()}, ${(await markNames()).join(', ')}`);
+const invalid = 'Diese Datei enthält keine Planung.';
+writeFileSync(SECOND_PLAN, invalid);
+await openFile();
+for (let i = 0; i < 100 && !dialogs.includes('Die Datei ist keine Planung der Absperrplanung.'); i++) await sleep(100);
+ok(dialogs.includes('Die Datei ist keine Planung der Absperrplanung.') && (await ev('document.title')).startsWith('• A.absperrplanung') && (await markNames()).length === 1, 'Nach abgewiesenem Öffnen zeigt das Fenster weiterhin die bearbeitete Planung A.');
+// Der Entwicklungsdialog antwortet beim tatsächlichen Schließversuch mit „Abbrechen“ und quittiert den Aufruf.
+app.kill('SIGUSR2');
+for (let i = 0; i < 100 && !existsSync(closeWarning); i++) await sleep(100);
+if (!existsSync(closeWarning)) throw new Error('Die Schließwarnung für Planung A fehlt.');
+ok(readFileSync(closeWarning, 'utf8') === 'Die Planung hat ungespeicherte Änderungen.', 'Beim Schließen warnt die App vor den Änderungen an A.');
+await saveFile();
+await until(`!document.title.startsWith('•')`);
+const savedA = readFileSync(PLANFILE, 'utf8');
+ok(JSON.parse(savedA).marks.length === 1 && readFileSync(SECOND_PLAN, 'utf8') === invalid, 'Speichern übernimmt die Änderung in A und erhält B bytegenau.');
+
+const other = { ...file, center: { ...file.center, label: 'Übung B' } };
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...other, center: { ...other.center, lat: 0, lon: 0 } }));
+await openFile();
+ok(await until(`!document.getElementById('pendingfile').hidden`) && (await ev('document.title')).startsWith('A.absperrplanung') && (await markNames()).length === 1, 'Beim Warten auf die Region von B bleibt A aktiv.');
+
+writeFileSync(SECOND_PLAN, JSON.stringify(other));
+await openFile();
+ok(await until(`document.title.startsWith('B.absperrplanung')`, 20000) && await ev(`document.getElementById('clabel').textContent === 'Übung B' && document.getElementById('pendingfile').hidden`) && (await markNames()).length === 2 && await ev(`document.querySelectorAll('#posts li').length`) === nPosts && (await sumText()).includes('alle Zugänge gesperrt'), 'Die gültige Planung B öffnet mit ihrem Mittelpunkt, ihren Posten und beiden Markierungen.');
+await ev(`(document.querySelectorAll('#posts li')[0].click(), document.querySelector('#info [data-a=plus]').click(), 1)`);
+await saveFile();
+await until(`!document.title.startsWith('•')`);
+const savedB = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
+ok(savedB.center.label === 'Übung B' && savedB.posts[0].per === file.posts[0].per + 1 && readFileSync(PLANFILE, 'utf8') === savedA, 'Nach dem Wechsel speichert die App die bearbeitete Planung B und erhält A bytegenau.');
 const grepNo = (args) => { try { return execFileSync('grep', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } };
 const traces = grepNo( ['-rl', '--exclude-dir=regionen', '-e', 'Eckenerstra', '-e', file ? String(file.center.lat).slice(0, 7) : 'x', userData]).trim().split('\n').filter(Boolean);
 ok(traces.length === 0, `Keine Spur der Planung im Datenordner der App${traces.length ? ': ' + traces.join(', ') : ''}`);
 await ev(`(document.getElementById('print').click(), 1)`);
 ok(await ev(`document.getElementById('printdlg').open`), 'Dialog „Postenliste erzeugen“ geöffnet');
 await ev(`(() => { const m = document.getElementById('withmaps'); if (!m.checked) m.click(); const b = document.getElementById('bw'); if (!b.checked) b.click(); document.getElementById('printgo').click(); return 1; })()`);
-let pop; for (let i = 0; i < 40 && !pop; i++) { await sleep(250); pop = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && !x.url.startsWith('app://') && !x.url.startsWith('devtools')); }
-ok(!!pop, 'Druckfenster geöffnet');
-if (pop) {
+async function connectPreview(exclude) {
+  let pop;
+  for (let i = 0; i < 40 && !pop; i++) {
+    await sleep(250);
+    const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+    pop = list.find((x) => x.type === 'page' && x.id !== exclude && !x.url.startsWith('app://') && !x.url.startsWith('devtools'));
+  }
+  if (!pop) throw new Error('Das Druckfenster fehlt.');
   const pw = new WebSocket(pop.webSocketDebuggerUrl); await new Promise((r) => pw.addEventListener('open', r));
   let pid = 0; const pp = new Map(); pw.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (pp.has(d.id)) { pp.get(d.id)(d); pp.delete(d.id); } });
   const ps = (method, params = {}) => new Promise((r) => { const i = ++pid; pp.set(i, r); pw.send(JSON.stringify({ id: i, method, params })); });
-  const pev = async (expr) => (await ps('Runtime.evaluate', { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true })).result?.result?.value;
-  for (let i = 0; i < 200; i++) { await sleep(300); const t = await pev('document.title'); if (t?.startsWith('Postenliste ') && !t.includes('wird erstellt')) break; }
+  const pev = async (expr) => {
+    const { result } = await ps('Runtime.evaluate', { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true });
+    if (result?.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description);
+    return result?.result?.value;
+  };
+  for (let i = 0; i < 200; i++) {
+    if (await pev(`!!document.getElementById('dopdf')`)) return { id: pop.id, pw, ps, pev };
+    await sleep(300);
+  }
+  throw new Error('Die Druckvorschau wurde nicht fertig.');
+}
+{
+  const a = await connectPreview();
+  const { pw, ps, pev } = a;
   const q = await pev(`(() => { const s = document.querySelector('.sheet.quer'); return s ? { page: getComputedStyle(s).page, legend: s.innerText } : null; })()`);
   ok(q && q.page === 'quer' && q.legend.includes('Bereitstellungsraum') && q.legend.includes('Zugtrupp') && q.legend.includes('Jonas Köritz'), `Übersicht quer mit Legende${q ? '' : ': fehlt'}`);
   await ps('Emulation.setEmulatedMedia', { media: 'print' });
@@ -209,14 +281,42 @@ if (pop) {
   for (let i = 0; i < 50 && !(await pev(`(() => { const ims = [...document.querySelectorAll('.cmap img')]; return ims.length > 0 && ims.length === document.querySelectorAll('.cmap').length && ims.every((im) => im.complete && im.naturalWidth > 0); })()`)); i++) await sleep(200);
   const fill = await pev(`[...document.querySelectorAll('.cmap')].map((b) => { const im = b.querySelector('img'); return Math.abs(im.naturalWidth / im.naturalHeight - b.clientWidth / b.clientHeight); })`);
   ok(fill.length === nPosts && fill.every((x) => x < 0.03), `Karten der Handkarten füllen ihr Feld (größte Abweichung im Seitenverhältnis ${Math.max(...fill).toFixed(3)})`);
-  // PDF direkt aus dem Druckfenster (ABSPERR_TEST_PDFFILE ersetzt den Dialog): erste Seite quer, Handkarten hochkant
-  const pdf = await ev('window.absperr.savePdf()');
-  const boxes = existsSync(PDFFILE) ? [...readFileSync(PDFFILE, 'latin1').matchAll(/\/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(+m[1]), Math.round(+m[2])]) : [];
-  ok(pdf?.name === 'test.pdf' && boxes.length >= nPosts + 2 && boxes[0][0] > boxes[0][1] && boxes.slice(1).every(([w, h]) => h > w), `PDF gespeichert: ${boxes.length} Seiten, erste quer${boxes.length && boxes[0][0] > boxes[0][1] ? '' : ' (nicht quer)'}`);
   await pev(`(() => { const a = document.querySelector('input[data-k]'); if (!a) return 0; a.value = '12:30'; a.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   const synced = await pev(`(() => { const a = document.querySelector('input[data-k]'); return a ? [...document.querySelectorAll('[data-k="' + a.getAttribute('data-k') + '"]')].every((x) => x.value === '12:30') : true; })()`);
   ok(synced, 'Eingaben im Druckfenster gleichen sich ab (Verhalten ohne eingebettetes Skript)');
-  await pev('window.close()'); pw.close();
+  writeFileSync(SECOND_PLAN, JSON.stringify({ ...savedB, center: { ...savedB.center, label: 'Übung C' } }));
+  await openFile();
+  if (!await until(`document.getElementById('clabel').textContent === 'Übung C'`, 20000)) throw new Error('Die Planung für die zweite Vorschau fehlt.');
+  await ev(`(document.getElementById('print').click(), document.getElementById('printgo').click(), 1)`);
+  const b = await connectPreview(a.id);
+  ok((await pev('document.title')).includes('Übung B') && (await b.pev('document.title')).includes('Übung C'), 'Die Vorschauen zeigen zwei unterschiedliche Planungstitel.');
+  async function fillPreview(view, title, name) {
+    await view.pev(`(() => {
+      for (const [key, value] of [['einsatz', ${JSON.stringify(title)}], ['p1-n0', ${JSON.stringify(name)}]]) {
+        const input = document.querySelector('[data-k="' + key + '"]');
+        input.value = value; input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return true;
+    })()`);
+  }
+  async function exportPreview(view, path, title, name, otherTitle, otherName) {
+    await view.pev(`(document.getElementById('dopdf').click(), 1)`);
+    for (let i = 0; i < 300 && !(await view.pev(`!document.getElementById('dopdf').disabled`)); i++) await sleep(100);
+    const body = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
+    ok(body.includes(title) && body.includes(name) && !body.includes(otherTitle) && !body.includes(otherName), `Im PDF stehen Einsatz und Name der gewählten Vorschau: ${title}, ${name}.`);
+  }
+  await fillPreview(a, 'ÜbungAlpha', 'Nora');
+  await fillPreview(b, 'ÜbungBravo', 'Lutz');
+  await exportPreview(b, pdfB, 'ÜbungBravo', 'Lutz', 'ÜbungAlpha', 'Nora');
+  await exportPreview(a, pdfA, 'ÜbungAlpha', 'Nora', 'ÜbungBravo', 'Lutz');
+  const boxes = [...readFileSync(pdfA, 'latin1').matchAll(/\/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(+m[1]), Math.round(+m[2])]);
+  ok(boxes.length >= nPosts + 2 && boxes[0][0] > boxes[0][1] && boxes.slice(1).every(([w, h]) => h > w), `PDF gespeichert: ${boxes.length} Seiten, erste quer, übrige hochkant.`);
+  const closed = new Promise((resolve) => b.pw.addEventListener('close', resolve, { once: true }));
+  void b.pev('window.close()');
+  await Promise.race([closed, sleep(5000)]);
+  if (b.pw.readyState !== WebSocket.CLOSED) throw new Error('Vorschau B ist noch offen.');
+  await exportPreview(a, pdfAgain, 'ÜbungAlpha', 'Nora', 'ÜbungBravo', 'Lutz');
+  void pev('window.close()'); pw.close();
 }
 
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur Verbindungen zu Geofabrik
