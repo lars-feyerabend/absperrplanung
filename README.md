@@ -105,7 +105,9 @@ npm install                     # lädt Electron und electron-builder für die E
 npm run app                     # startet die App
 ```
 
-Die App sucht osmium in dieser Reihenfolge: Umgebungsvariable `OSMIUM_PATH`, im fertigen Build unter `resources/bin/<plattform>-<arch>/`, dann `/opt/homebrew/bin` und `/usr/local/bin`, zuletzt im Suchpfad. Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`).
+Die gepackte App verwendet ausschließlich das mitgelieferte osmium unter `resources/bin/<plattform>-<arch>/`. Fehlt es, fordert die App zur Neuinstallation auf. In der Entwicklung sucht die App zuerst über `OSMIUM_PATH`, dann in `/opt/homebrew/bin` und `/usr/local/bin` und zuletzt im Suchpfad.
+
+Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`). Die App löscht nur installierte Regionen, deren Ordner direkt in diesem Ordner liegen. Beim Aktualisieren gilt die Region als aktuell, wenn die gültige Sequenznummer des Servers mit der installierten übereinstimmt. Meldet der Server einen ungültigen oder älteren Stand, zeigt die App einen Fehler an.
 
 In der Entwicklung bietet der Dialog „Regionen“ zusätzlich „Auszug aus Datei übernehmen“: Ein schon vorhandener Auszug (`…-latest.osm.pbf` mit der passenden `.poly`-Datei daneben) wird ohne Download übernommen. So muss Geofabrik nicht bei jedem Versuch neu liefern.
 
@@ -137,13 +139,13 @@ macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0
 ### Tests
 
 ```bash
-npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader und Suche
+npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader, Suche und Regionsoperationen
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs
 ```
 
-`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test prüft auch die Schließwarnung, den Dateiwechsel und den Inhalt der PDFs aus zwei gleichzeitig geöffneten Vorschauen. Er braucht macOS und `pdftotext` aus Poppler und läuft außerhalb der Sandbox.
+`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test prüft auch die Schließwarnung, den Dateiwechsel, den Inhalt der PDFs aus zwei gleichzeitig geöffneten Vorschauen und das Löschen der installierten Testregion. Er braucht macOS und `pdftotext` aus Poppler und läuft außerhalb der Sandbox.
 
 `test/karte-tempo.mjs` misst, wie schnell die Karte beim Verschieben und Zoomen folgt (Modus „Abschätzen“, 1000 m in Wuppertal-Elberfeld, Zeichenzeit je Bild und lange Aufgaben). Er braucht den Ordner einer installierten Region, die Wuppertal enthält (Regierungsbezirk Düsseldorf), liest ihn nur und läuft ebenfalls nur außerhalb der Sandbox.
 
@@ -193,6 +195,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 - `electron/main.mjs` Hauptprozess: Fenster, Menü, Protokoll `app://`, Netzsperre, Druckfenster, Planung als Datei
 - `electron/preload.cjs` Schnittstelle `window.absperr` zwischen Oberfläche und Hauptprozess
 - `electron/regions.mjs` Regionen: Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
+- `electron/region-operations.mjs` prüft den Regionsstand, das Löschziel und die Auswahl von osmium
 - `electron/worker.mjs` Hintergrundprozess für osmium und den Aufbau
 - `tools/region-build.mjs` baut das Regionspaket aus einem Auszug
 - `src/regionformat.js` Zeilenformat der Zellen

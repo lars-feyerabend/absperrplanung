@@ -11,6 +11,7 @@ import { get, request as httpsRequest } from 'node:https';
 import { brotliDecompressSync } from 'node:zlib';
 import { prepareIndex, search as searchIndex } from '../src/search.js';
 import { parsePoly, coverage as coverageOf, inPoly } from '../src/coverage.js';
+import { readJSON, readReplicationState, regionFolderName, removeInstalledRegion, resolveOsmiumPath, validSequence } from './region-operations.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const GEOFABRIK_HOST = 'download.geofabrik.de';
@@ -27,7 +28,7 @@ const INDEX_URL = `https://${GEOFABRIK_HOST}/index-v1.json`;
 const MAX_DIFFS = 45; // mehr Tage Rückstand: lieber den Auszug neu laden
 
 const root = () => { const d = join(app.getPath('userData'), 'regionen'); mkdirSync(d, { recursive: true }); return d; };
-const dirOf = (id) => join(root(), id.replace(/[^a-z0-9_-]/gi, '_'));
+const dirOf = (id) => join(root(), regionFolderName(id));
 
 // ---------- Netz: nur Geofabrik und, als Ziel einer Weiterleitung, dessen Spiegel ----------
 function request(url, { onData, maxRedirects = 3, redirected = false } = {}) {
@@ -69,18 +70,15 @@ function work(msg, onProgress) {
   }
   return new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, ...msg }); });
 }
-export function osmiumPath() {
-  if (process.env.OSMIUM_PATH) return process.env.OSMIUM_PATH;
-  const exe = process.platform === 'win32' ? 'osmium.exe' : 'osmium';
-  const bundled = join(process.resourcesPath || '', 'bin', `${process.platform}-${process.arch}`, exe);
-  if (app.isPackaged && existsSync(bundled)) return bundled;
-  for (const p of ['/opt/homebrew/bin/osmium', '/usr/local/bin/osmium']) if (existsSync(p)) return p;
-  return exe; // aus dem Suchpfad
+function osmiumPath() {
+  return resolveOsmiumPath({
+    isPackaged: app.isPackaged, resourcesPath: process.resourcesPath,
+    platform: process.platform, arch: process.arch, override: process.env.OSMIUM_PATH,
+  });
 }
 
 // ---------- Bestand ----------
 const cache = { polys: new Map(), search: new Map(), overview: new Map(), index: null };
-function readJSON(f) { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } }
 export function list() {
   return readdirSync(root(), { withFileTypes: true }).filter((d) => d.isDirectory())
     .map((d) => readJSON(join(root(), d.name, 'region.json'))).filter((r) => r && existsSync(join(dirOf(r.id), 'paket', 'meta.json')));
@@ -199,9 +197,9 @@ export async function sizes(ids) {
 let busy = null;
 const once = async (fn) => { if (busy) throw new Error('Es läuft schon ein Vorgang: ' + busy); try { return await fn(); } finally { busy = null; } };
 
-async function buildInto(id, name, pbf, onProgress) {
+async function buildInto(id, name, pbf, osmium, onProgress) {
   const d = dirOf(id), tmp = join(d, 'paket.neu');
-  const meta = await work({ cmd: 'build', pbf, out: tmp, osmium: osmiumPath(), name }, onProgress);
+  const meta = await work({ cmd: 'build', pbf, out: tmp, osmium, name }, onProgress);
   rmSync(join(d, 'paket.alt'), { recursive: true, force: true });
   if (existsSync(join(d, 'paket'))) renameSync(join(d, 'paket'), join(d, 'paket.alt'));
   renameSync(tmp, join(d, 'paket'));
@@ -214,6 +212,7 @@ async function buildInto(id, name, pbf, onProgress) {
 export function install(id, onProgress) {
   return once(async () => {
     busy = 'Region laden';
+    const osmium = osmiumPath();
     const p = (await catalogFull()).find((f) => f.properties.id === id)?.properties;
     if (!p) throw new Error('Unbekannte Region ' + id);
     const d = dirOf(id); mkdirSync(d, { recursive: true });
@@ -223,7 +222,7 @@ export function install(id, onProgress) {
     if (want && want !== md5) { rmSync(tmp, { force: true }); throw new Error('Prüfsumme des Auszugs stimmt nicht, bitte erneut laden.'); }
     writeFileSync(join(d, 'region.poly'), await fetchText(p.urls.poly));
     renameSync(tmp, join(d, 'auszug.osm.pbf'));
-    const meta = await buildInto(id, p.name, join(d, 'auszug.osm.pbf'), onProgress);
+    const meta = await buildInto(id, p.name, join(d, 'auszug.osm.pbf'), osmium, onProgress);
     const region = { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
     writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
     return region;
@@ -235,11 +234,12 @@ export function update(id, onProgress) {
   return once(async () => {
     busy = 'Region aktualisieren';
     const d = dirOf(id), region = readJSON(join(d, 'region.json'));
-    if (!region?.updates || !region.sequence) throw new Error('Für diese Region ist keine Aktualisierung möglich; bitte neu laden.');
+    if (!region?.updates || !validSequence(region.sequence)) throw new Error('Für diese Region ist keine Aktualisierung möglich; bitte neu laden.');
     const state = await fetchText(region.updates + '/state.txt');
-    const remote = Number(state.match(/sequenceNumber=(\d+)/)?.[1]), stamp = state.match(/timestamp=(\S+)/)?.[1]?.replace(/\\:/g, ':');
-    if (!remote || remote <= region.sequence) return { ...region, upToDate: true };
+    const { sequence: remote, timestamp: stamp, upToDate } = readReplicationState(region.sequence, state);
+    if (upToDate) return { ...region, upToDate: true };
     if (remote - region.sequence > MAX_DIFFS) throw new Error(`Der Stand ist ${remote - region.sequence} Tage alt. Bitte die Region neu laden.`);
+    const osmium = osmiumPath();
     const files = [];
     for (let s = region.sequence + 1; s <= remote; s++) {
       const p = String(s).padStart(9, '0'), f = join(d, `aenderung-${s}.osc.gz`);
@@ -248,8 +248,8 @@ export function update(id, onProgress) {
       files.push(f);
     }
     const neu = join(d, 'auszug.neu.osm.pbf');
-    await work({ cmd: 'apply', osmium: osmiumPath(), pbf: join(d, 'auszug.osm.pbf'), changes: files, out: neu }, onProgress);
-    await buildInto(id, region.name, neu, onProgress);
+    await work({ cmd: 'apply', osmium, pbf: join(d, 'auszug.osm.pbf'), changes: files, out: neu }, onProgress);
+    await buildInto(id, region.name, neu, osmium, onProgress);
     renameSync(neu, join(d, 'auszug.osm.pbf'));
     files.forEach((f) => rmSync(f, { force: true }));
     const next = { ...region, sequence: remote, timestamp: stamp || region.timestamp, updated: new Date().toISOString() };
@@ -260,7 +260,8 @@ export function update(id, onProgress) {
 
 export function remove(id) {
   if (busy) throw new Error('Es läuft gerade ein Vorgang: ' + busy);
-  forget(id); rmSync(dirOf(id), { recursive: true, force: true });
+  removeInstalledRegion(root(), id);
+  forget(id);
   return true;
 }
 
@@ -268,13 +269,14 @@ export function remove(id) {
 export function importFile(pbf, onProgress, { updates = null } = {}) {
   return once(async () => {
     busy = 'Auszug übernehmen';
+    const osmium = osmiumPath();
     const id = basename(pbf).replace(/-latest\.osm\.pbf$|\.osm\.pbf$/, ''), d = dirOf(id); mkdirSync(d, { recursive: true });
     const polyFile = pbf.replace(/-latest\.osm\.pbf$|\.osm\.pbf$/, '.poly');
     if (!existsSync(polyFile)) throw new Error('Umriss fehlt: ' + polyFile);
     copyFileSync(polyFile, join(d, 'region.poly'));
     copyFileSync(pbf, join(d, 'auszug.osm.pbf'));
     let name = id; try { name = (await catalogFull()).find((f) => f.properties.id === id)?.properties.name || id; } catch { /* offline: Kennung als Name */ }
-    const meta = await buildInto(id, name, join(d, 'auszug.osm.pbf'), onProgress);
+    const meta = await buildInto(id, name, join(d, 'auszug.osm.pbf'), osmium, onProgress);
     const region = { id, name, updates: updates || meta.source.base_url || null, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
     writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
     return region;
