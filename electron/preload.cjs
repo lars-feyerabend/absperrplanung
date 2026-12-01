@@ -20,11 +20,12 @@ contextBridge.exposeInMainWorld('absperr', {
   // Planung als Datei: Speicherort wählt der Nutzer im Dialog des Systems; die Oberfläche sieht nur den Dateinamen
   savePlan: (text, as) => ipcRenderer.invoke('plan:save', text, !!as),
   openPlan: () => ipcRenderer.invoke('plan:open'),
+  finishOpen: (id, accepted) => ipcRenderer.send('plan:finishOpen', id, accepted),
   newPlan: () => ipcRenderer.invoke('plan:new'),
   setDirty: (v) => ipcRenderer.send('plan:dirty', !!v),
   copy: (text) => ipcRenderer.invoke('clip:write', String(text)),
-  // Das zuletzt geöffnete Druckfenster als PDF speichern; den Speicherort wählt der Nutzer im Dialog des Systems
-  savePdf: () => ipcRenderer.invoke('print:pdf'),
+  // Die gewählte Vorschau als PDF speichern; den Speicherort wählt der Nutzer im Dialog des Systems
+  savePdf: (preview) => ipcRenderer.invoke('print:pdf', preview),
   onMenu: (fn) => {
     const h = (_, cmd) => fn(cmd);
     ipcRenderer.on('menu', h);

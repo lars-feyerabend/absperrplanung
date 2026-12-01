@@ -2,6 +2,8 @@
 // Die Oberfläche läuft über das eigene Protokoll app:// und hat keinen Netzzugang. Nur dieser Prozess
 // spricht mit dem Netz, und nur mit download.geofabrik.de und dessen Spiegel bei der GWDG (electron/regions.mjs).
 import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog, clipboard, nativeImage } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { join, dirname, normalize, extname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, writeFile, appendFile, stat } from 'node:fs/promises';
@@ -19,11 +21,11 @@ const ICON = join(ROOT, 'assets', 'icon', 'icon-512.png'); // Fenstersymbol unte
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 let logFile = null;
-const printWin = new WeakMap(); // öffnendes Fenster → zuletzt geöffnetes Druckfenster
 const blocked = (what) => { console.warn('Netzsperre:', what); if (logFile) appendFile(logFile, `${new Date().toISOString()} ${what}\n`).catch(() => {}); };
 
 const securePrefs = { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false, navigateOnDragDrop: false };
 
+const printWindows = new WeakMap();
 app.on('web-contents-created', (_, wc) => {
   // Neue Fenster: nur das leere Druckfenster aus src/print.js; der Lizenzlink geht in den Browser des Systems
   wc.setWindowOpenHandler(({ url }) => {
@@ -32,8 +34,12 @@ app.on('web-contents-created', (_, wc) => {
     else blocked('Fenster ' + url);
     return { action: 'deny' };
   });
-  // Das Druckfenster merkt sich sein öffnendes Fenster, damit „PDF speichern“ genau dieses Fenster setzt
-  wc.on('did-create-window', (win) => printWin.set(wc, win));
+  const previews = new Map();
+  printWindows.set(wc, previews);
+  wc.on('did-create-window', (win, { frameName }) => {
+    previews.set(frameName, win);
+    win.once('closed', () => previews.delete(frameName));
+  });
   wc.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) { e.preventDefault(); blocked('Navigation ' + url); } });
   wc.on('will-attach-webview', (e) => e.preventDefault());
 });
@@ -55,10 +61,18 @@ function createWindow() {
   });
   win.loadURL(ORIGIN + '/index.html');
   // Ungespeicherte Änderungen: vor dem Schließen nachfragen (die Oberfläche meldet den Zustand über plan:dirty)
+  const testWarning = DEV && process.env.ABSPERR_TEST_CLOSE_WARNING;
+  if (testWarning) {
+    // Der App-Test löst denselben Schließversuch wie der Fensterknopf aus.
+    const close = () => win.close();
+    process.on('SIGUSR2', close);
+    win.once('closed', () => process.off('SIGUSR2', close));
+  }
   win.on('close', (ev) => {
     if (!dirty.get(win.webContents)) return;
-    const c = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Verwerfen und schließen', 'Abbrechen'], defaultId: 1, cancelId: 1, message: 'Die Planung hat ungespeicherte Änderungen.', detail: 'Beim Schließen gehen sie verloren. Speichern geht über „Datei“, „Planung speichern“.' });
-    if (c === 1) ev.preventDefault();
+    const options = { type: 'warning', buttons: ['Verwerfen und schließen', 'Abbrechen'], defaultId: 1, cancelId: 1, message: 'Die Planung hat ungespeicherte Änderungen.', detail: 'Beim Schließen gehen sie verloren. Speichern geht über „Datei“, „Planung speichern“.' };
+    if (testWarning) writeFileSync(testWarning, options.message);
+    if (testWarning || dialog.showMessageBoxSync(win, options) === options.cancelId) ev.preventDefault();
   });
 }
 
@@ -66,17 +80,20 @@ function createWindow() {
 // Gespeichert wird nur auf ausdrücklichen Wunsch an einem Ort, den der Nutzer wählt. Den Pfad kennt nur dieser
 // Prozess und nur, solange das Fenster offen ist; die App führt keine Liste zuletzt geöffneter Planungen und ruft
 // app.addRecentDocument nie auf. ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge (test/app.mjs).
-const planPath = new WeakMap(), dirty = new WeakMap();
+const planPath = new WeakMap(), candidates = new WeakMap(), dirty = new WeakMap();
 const FILTERS = [{ name: 'Planung der Absperrplanung', extensions: ['absperrplanung'] }], MAX_PLAN = 20 * 1024 * 1024;
 const TEST_FILE = DEV ? process.env.ABSPERR_TEST_PLANFILE || null : null;
-const TEST_PDF = DEV ? process.env.ABSPERR_TEST_PDFFILE || null : null;
+// Die Testziele ersetzen nur den jeweiligen Dialog. Normales Speichern verwendet den aktiven Pfad.
+const TEST_OPEN = DEV ? process.env.ABSPERR_TEST_OPENFILE || TEST_FILE : null;
+const testPdfs = DEV && process.env.ABSPERR_TEST_PDFFILES ? JSON.parse(process.env.ABSPERR_TEST_PDFFILES) : null;
 // PDF aus dem Druckfenster: Seitengröße und Ränder aus dem CSS (@page, die Übersicht quer). Der vorgeschlagene Dateiname
 // nennt keinen Ort; gespeichert wird nur dort, wo der Nutzer es wählt (ADR-0006).
-async function savePdf(e) {
-  const win = printWin.get(e.sender);
+async function savePdf(e, preview) {
+  const win = printWindows.get(e.sender)?.get(preview);
   if (!win || win.isDestroyed()) throw new Error('Das Druckfenster ist nicht mehr offen.');
   const data = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
-  let file = TEST_PDF;
+  let file = testPdfs ? testPdfs.shift() : DEV && process.env.ABSPERR_TEST_PDFFILE;
+  if (testPdfs && !file) throw new Error('Das Testziel für das PDF fehlt.');
   if (!file) {
     const r = await dialog.showSaveDialog(win, { title: 'Postenliste als PDF speichern', defaultPath: 'Postenliste.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
     if (r.canceled || !r.filePath) return null; file = r.filePath;
@@ -86,23 +103,24 @@ async function savePdf(e) {
 }
 async function savePlan(e, text, as) {
   if (typeof text !== 'string' || text.length > MAX_PLAN) throw new Error('Die Planung ist zu groß.');
-  let file = TEST_FILE || (!as && planPath.get(e.sender));
+  let file = (!as && planPath.get(e.sender)) || TEST_FILE;
   if (!file) {
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Planung speichern', defaultPath: 'Absperrplanung.absperrplanung', filters: FILTERS, properties: ['createDirectory', 'showOverwriteConfirmation'] });
     if (r.canceled || !r.filePath) return null; file = r.filePath;
   }
-  await writeFile(file, text, 'utf8'); planPath.set(e.sender, file); dirty.set(e.sender, false);
+  await writeFile(file, text, 'utf8'); planPath.set(e.sender, file);
   return { name: basename(file) };
 }
 async function openPlan(e) {
-  let file = TEST_FILE;
+  let file = TEST_OPEN;
   if (!file) {
     const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Planung öffnen', filters: FILTERS, properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return null; file = r.filePaths[0];
   }
   if ((await stat(file)).size > MAX_PLAN) throw new Error('Die Datei ist zu groß für eine Planung.');
-  const text = await readFile(file, 'utf8'); planPath.set(e.sender, file); dirty.set(e.sender, false);
-  return { text, name: basename(file) };
+  const text = await readFile(file, 'utf8'), id = randomUUID();
+  candidates.set(e.sender, { id, file });
+  return { text, name: basename(file), id };
 }
 // Menü der App. Rückgängig und Wiederholen gehen an die Oberfläche, die in Textfeldern das eingebaute Rückgängig nutzt
 function buildMenu() {
@@ -165,8 +183,14 @@ app.whenReady().then(() => {
   ipcMain.handle('app:info', () => ({ dev: DEV, version: app.getVersion() }));
   ipcMain.handle('plan:save', (e, text, as) => savePlan(e, text, !!as));
   ipcMain.handle('plan:open', (e) => openPlan(e));
-  ipcMain.handle('plan:new', (e) => { planPath.delete(e.sender); dirty.set(e.sender, false); });
-  ipcMain.handle('print:pdf', (e) => savePdf(e));
+  ipcMain.on('plan:finishOpen', (e, id, accepted) => {
+    const candidate = candidates.get(e.sender);
+    if (!candidate || candidate.id !== id) return;
+    candidates.delete(e.sender);
+    if (accepted === true) { planPath.set(e.sender, candidate.file); dirty.set(e.sender, false); }
+  });
+  ipcMain.handle('plan:new', (e) => { candidates.delete(e.sender); planPath.delete(e.sender); dirty.set(e.sender, false); });
+  ipcMain.handle('print:pdf', (e, preview) => savePdf(e, preview));
   ipcMain.handle('clip:write', (_, t) => { clipboard.writeText(String(t ?? '').slice(0, 500)); });
   ipcMain.on('plan:dirty', (e, v) => dirty.set(e.sender, !!v));
   buildMenu();

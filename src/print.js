@@ -148,7 +148,8 @@ function swatch(m, gray, symbolImage) {
  */
 export function openPrintWindow(o) {
   const { posts, center, R, tol, withMaps, gray, marks = [], symbolImage } = o;
-  const w = window.open('', '_blank');
+  const preview = crypto.randomUUID();
+  const w = window.open('', preview);
   if (!w) { alert('Das neue Fenster wurde blockiert. Bitte Pop-ups für diese Seite erlauben.'); return; }
   w.document.write('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Postenliste wird erstellt …</title></head><body style="font:16px sans-serif;padding:24px">Postenliste wird erstellt …</body></html>');
   w.document.close();
@@ -261,7 +262,7 @@ export function openPrintWindow(o) {
 ${cards}
 </body></html>`;
     w.document.open(); w.document.write(html); w.document.close();
-    attachSync(w, o.savePdf);
+    attachSync(w, () => o.savePdf(preview));
     // Handkarten erst nach dem Satz zeichnen: Das Kartenfeld ist so hoch, wie Kopf, Beschreibung und Kräfteliste Platz
     // lassen. Das Bild bekommt genau dieses Seitenverhältnis und füllt das Feld ohne Leerstreifen (Maintainer).
     return (w.document.fonts?.ready || Promise.resolve()).then(() => {
