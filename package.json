@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "electron": "45.3.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.1"
   },
   "author": "Lars Feyerabend",
   "license": "EUPL-1.2",
