@@ -1,4 +1,5 @@
 // Netzwerk, Minimalschnitt und Postenbildung.
+import { PLAN_LIMITS } from './planung.js';
 export const CATS = [
   { id: 'main', name: 'Hauptstraßen', hw: ['trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link'], per: 2, on: true, prio: 1 },
   { id: 'ramp', name: 'Autobahnauffahrten', hw: ['motorway_link'], per: 2, on: true, prio: 2 },
@@ -346,6 +347,9 @@ function nearestOnSeg(net, k, x, y) {
   const px = ax + t * dx, py = ay + t * dy;
   return { px, py, d: Math.hypot(px - x, py - y) };
 }
+function nodesNearPost(net, ids, x, y) {
+  return ids.every((v) => v !== undefined && Math.hypot(net.vx[v] - x, net.vy[v] - y) <= PLAN_LIMITS.referenceDistance);
+}
 
 /**
  * Posten an einer Stelle (Meter um den Mittelpunkt). Näher als 12 m an einem Kreuzungsbereich sperrt er die
@@ -386,6 +390,24 @@ export function blockedBy(posts) {
 export const DATA_LIMIT = 1690;
 // Als draußen gilt der äußerste Streifen der geladenen Daten; dazwischen muss Platz für die Linie bleiben.
 const FAR_MARGIN = 100, LINE_MARGIN = 150;
+
+// Gegenprobe ohne Posten: Auch bei getrennten Teilnetzen muss mindestens ein nutzbarer Weg
+// einen inneren Knoten mit dem äußeren Rand verbinden, bevor wir eine gesperrte Linie melden.
+function hasRoute(net, inner, outer, usable) {
+  const seen = new Uint8Array(net.d.length), queue = [];
+  for (let v = 0; v < net.d.length; v++) if (net.d[v] < inner) { seen[v] = 1; queue.push(v); }
+  for (let i = 0; i < queue.length; i++) {
+    const v = queue[i];
+    for (const k of net.adj[v]) {
+      if (!usable(k)) continue;
+      const w = net.sa[k] === v ? net.sb[k] : net.sa[k];
+      if (seen[w]) continue;
+      if (net.d[w] > outer) return true;
+      seen[w] = 1; queue.push(w);
+    }
+  }
+  return false;
+}
 
 /**
  * Lücken-Prüfung (ADR-0007): Führt ein Weg ungesperrt von innen nach außen?
@@ -438,7 +460,14 @@ export function seal(net, posts, R, tol, opts = {}) {
     if (entrances.some((o) => Math.hypot(o.x - x, o.y - y) < 30)) continue;
     entrances.push({ x, y, seg: k, road: roads[sr[k]] });
   }
-  return { open: entrances.length, entrances, inside, leak, inner, outer, unchecked: line > far - LINE_MARGIN };
+  let reason = '';
+  const mismatch = posts.some((p) => p.lost || p.members?.some((m) => m.node
+    ? !nodesNearPost(net, m.node, p.x, p.y)
+    : nearestOnSeg(net, m.seg, p.x, p.y).d > PLAN_LIMITS.referenceDistance));
+  if (mismatch) reason = 'Mindestens eine Wegzuordnung passt nicht zum Posten. Bitte den Posten prüfen und neu setzen.';
+  else if (line > far - LINE_MARGIN) reason = 'Die Linie liegt zu nah am Rand der geladenen Daten.';
+  else if (!escapes.length && !hasRoute(net, inner, outer, usable)) reason = 'Das berücksichtigte Wegenetz verbindet den inneren Bereich nicht mit dem äußeren Datenrand.';
+  return { open: entrances.length, entrances, inside, leak, inner, outer, unchecked: !!reason, reason };
 }
 
 // ---------- Posten speichern und wiederherstellen ----------
@@ -448,6 +477,8 @@ export function seal(net, posts, R, tol, opts = {}) {
 export function toPlanPosts(posts, net, proj) {
   return posts.map((p) => {
     const [lat, lon] = proj.toLL(p.x, p.y), segs = [], nodes = [], seenGroup = new Set();
+    // Bei Prüfbedarf bleiben auch ungeklärte Referenzen für Speichern und Rückgängig erhalten.
+    if (p.lost) return { id: p.id, lat, lon, origin: p.origin, per: p.per, blocks: p.unresolvedBlocks };
     for (const m of p.members || []) {
       if (m.node) { const g = m.node.map((v) => net.keys[v]); const key = [...g].sort().join(';'); if (!seenGroup.has(key)) { seenGroup.add(key); nodes.push(g); } }
       else if (m.seg !== undefined) segs.push([net.keys[net.sa[m.seg]], net.keys[net.sb[m.seg]]]);
@@ -465,25 +496,36 @@ export function fromPlanPosts(planPosts, net, proj, { minPer = 0, R = 0 } = {}) 
   }
   return planPosts.map((pp) => {
     const { x, y } = proj.toXY(pp.lat, pp.lon), members = [], used = new Set();
-    let lost = false, junction = null;
+    let lost = !pp.blocks || (pp.origin === 'berechnet' && !pp.blocks.segs?.length && !pp.blocks.nodes?.length);
+    let junction = null;
     for (const g of pp.blocks?.nodes || []) {
       const ids = g.map((k) => net.vIndex.get(k));
-      if (ids.some((v) => v === undefined)) { lost = true; continue; }
-      members.push(...junctionMembers(net, ids, minPer, x, y));
-      const ai = net.area[ids[0]]; const ar = ai >= 0 ? net.areas[ai] : null;
-      junction = ar ? { names: ar.names, deg: ar.deg, size: ar.members.length } : { names: [...net.names[ids[0]]], deg: net.deg[ids[0]], size: 1 };
+      const area = net.areas[net.area[ids[0]]];
+      if (!area || !nodesNearPost(net, ids, x, y)) {
+        lost = true; continue;
+      }
+      // Der Minimalschnitt kann auch einen einzelnen Kreuzungsknoten am Rand des Verschiebebands sperren.
+      const wholeArea = ids.length === area.members.length && new Set(ids).size === ids.length && ids.every((v) => net.area[v] === net.area[ids[0]]);
+      if (!wholeArea && !(ids.length === 1 && net.deg[ids[0]] >= 3)) { lost = true; continue; }
+      const group = junctionMembers(net, ids, minPer, x, y);
+      if (!group.length) { lost = true; continue; }
+      members.push(...group);
+      junction = wholeArea ? { names: area.names, deg: area.deg, size: ids.length } : { names: [...net.names[ids[0]]], deg: net.deg[ids[0]], size: 1 };
     }
     for (const [ka, kb] of pp.blocks?.segs || []) {
       const a = net.vIndex.get(ka), b = net.vIndex.get(kb);
       const list = a !== undefined && b !== undefined ? net.segIndex.get(Math.min(a, b) + ',' + Math.max(a, b)) || [] : [];
       const k = list.find((s) => !used.has(s));
       if (k === undefined) { lost = true; continue; }
+      const q = nearestOnSeg(net, k, x, y);
+      if (q.d > PLAN_LIMITS.referenceDistance) { lost = true; continue; }
       used.add(k);
-      const road = net.roads[net.sr[k]], q = nearestOnSeg(net, k, x, y);
+      const road = net.roads[net.sr[k]];
       members.push({ x: q.px, y: q.py, road, per: Math.max(minPer, road.cat.per), seg: k });
     }
     const p = members.length ? makePost(members, x, y, minPer, R, junction) : { x, y, members: [], roads: [], cat: null, lead: null, per: pp.per, names: [], offset: Math.hypot(x, y) - R, free: true };
-    p.id = pp.id; p.origin = pp.origin; p.per = pp.per; if (lost) p.lost = true;
+    p.id = pp.id; p.origin = pp.origin; p.per = pp.per;
+    if (lost) { p.lost = true; p.unresolvedBlocks = pp.blocks; }
     return p;
   });
 }
