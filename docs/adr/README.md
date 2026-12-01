@@ -13,6 +13,7 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | [0005](0005-offline-first-electron-mit-geofabrik-und-osmium.md) | Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium | Angenommen, umgesetzt; Release steht aus | 29.11.2026 |
 | [0006](0006-start-ohne-ort-und-koordinaten-eingabe.md) | Start ohne vorbelegten Ort, kein gespeicherter Einsatzort, Übersichtskarte und Koordinaten als Eingabe | Angenommen, umgesetzt; Nachtrag: Planungen nur als Datei | 29.11.2026 |
 | [0007](0007-manuelle-planung.md) | Planung von Hand mit Markierungen, taktischen Zeichen, Speichern als Datei und Lageübersicht im Ausdruck | Angenommen, umgesetzt; Feinschliff offen | 29.11.2026 |
+| [0009](0009-update-prozess.md) | Update-Releases prüfen, freigeben und zurücknehmen | Vorschlag | 01.12.2026 |
 
 ## Neue Einträge
 
