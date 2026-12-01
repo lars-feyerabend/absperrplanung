@@ -92,6 +92,8 @@ jobs:
         if: runner.os == 'Linux' && (github.event_name == 'push' || inputs.full_smoke)
         shell: bash
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libfuse2
           images=("$PWD"/dist/*.AppImage)
           image="${images[0]}"
           cd "$RUNNER_TEMP"
