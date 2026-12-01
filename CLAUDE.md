@@ -37,6 +37,7 @@ tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vend
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
 .github/workflows/nativ-abgleich.yml schlägt neuere native Veröffentlichungen per Pull Request vor und startet einen Release-Probelauf.
 fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
+test/release-smoke.mjs  prüft das fertige Paket mit seinem osmium und der Aachener Testregion unter test/fixtures/.
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs); Bildzeit der Karte (test/karte-tempo.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory dieses Projekts (siehe unten)
@@ -50,8 +51,11 @@ npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader,
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=<auszug.osm.pbf> npm run test:app   # App und PDF-Inhalte mit pdftotext prüfen, nur außerhalb der Sandbox
 REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
+xvfb-run -a node test/release-smoke.mjs dist/linux-unpacked/absperrplanung dist/linux-unpacked/resources/bin/linux-x64/osmium
 npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 ```
+
+Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der entpackten Linux-Fassung. Tag-Pushes und Probeläufe mit der Eingabe `full_smoke` prüfen zusätzlich DMG, NSIS und AppImage. `npm run test:app` bleibt der breite lokale Test.
 
 ## Regeln
 
