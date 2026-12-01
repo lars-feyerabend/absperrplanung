@@ -32,7 +32,9 @@ src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersi
 src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
 tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
 tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vendor/ (vcpkg, ADR-0005 Nachtrag Build)
+.github/dependabot.yml Dependabot prüft npm-Pakete und GitHub Actions auf Updates.
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
+.github/workflows/nativ-abgleich.yml schlägt neuere native Veröffentlichungen per Pull Request vor und startet einen Release-Probelauf.
 fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs); Bildzeit der Karte (test/karte-tempo.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
@@ -52,7 +54,7 @@ npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 
 ## Regeln
 
-- **Einzige Abhängigkeit ist Electron** (ADR-0005), nur für die Entwicklung; die Oberfläche bleibt ES-Module ohne Build. Jede weitere Abhängigkeit nur nach ausdrücklicher Entscheidung.
+- **Die npm-Abhängigkeiten Electron und electron-builder dienen der Entwicklung und Paketierung.** Die Oberfläche bleibt bei ES-Modulen ohne Build (ADR-0005, Offline-first als Electron-App, Kartendaten von Geofabrik mit beigelegtem osmium). Jede weitere Abhängigkeit braucht eine ausdrückliche Entscheidung.
 - 🔴 **Kein Ort nach außen** (ADR-0005, ADR-0006): Die Oberfläche hat keinen Netzzugang (Protokoll `app://`, Content-Security-Policy, Netzsperre im Hauptprozess). Nur `electron/regions.mjs` spricht mit dem Netz, und nur mit `download.geofabrik.de` und, wenn Geofabrik große Auszüge dorthin weiterleitet, mit dessen Spiegel `ftp.gwdg.de` (nur Ziel einer Weiterleitung, nur unterhalb von `/pub/misc/openstreetmap/download.geofabrik.de/`; ADR-0003, Nachtrag 29.11.2026). Kein Mittelpunkt wird gespeichert. Nach jeder Änderung an Netz oder Speicherung `npm run test:app` laufen lassen.
 - **Electron und lsof scheitern in der Sandbox von Claude Code** (Mach-Ports, fremde Prozesse); die App und `test/app.mjs` laufen nur außerhalb. Vor einem neuen Lauf prüfen, dass keine alte Test-Instanz mehr auf Port 9335 hängt.
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten dürfen nie still als vollständig gelten: Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht (ADR-0006). Jede Änderung am Paketformat muss den Abgleich mit den Daten vom 15.11.2026 bestehen (`REGION_DIR=… npm test`).
@@ -88,7 +90,7 @@ npm run region -- --pbf <auszug> --out <ordner>  # Regionspaket ohne App bauen
 - Kleine Commits mit deutschsprachigen Nachrichten im Format `Typ: Beschreibung` (Init, Add, Update, Fix, Docs, Cleanup, Refactor, Checkpoint).
 - **Kein `Co-Authored-By`-Header** in Commits.
 - Commits werden signiert. Adresse und Signaturschlüssel stehen nur in der lokalen Git-Konfiguration dieses Klons und müssen auf einem zweiten Rechner neu gesetzt werden.
-- Remote: privates Repository `lars-feyerabend/absperrplanung` auf GitHub, angelegt am 15.11.2026. Beim Push `git push origin main` ohne `-u`, weil die globale Git-Konfiguration den Upstream für `main` schon setzt.
+- Remote: öffentliches Repository `lars-feyerabend/absperrplanung` auf GitHub, angelegt am 15.11.2026. Beim Push `git push origin main` ohne `-u`, weil die globale Git-Konfiguration den Upstream für `main` schon setzt.
 - Nie `--no-verify`, nie `git push --force`, keine destruktiven Resets ohne Bestätigung.
 
 ## Sorgfalt

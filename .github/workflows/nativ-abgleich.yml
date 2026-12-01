@@ -1,0 +1,114 @@
+name: Native Abhängigkeiten abgleichen
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency: nativ-abgleich
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Veröffentlichungen prüfen und Änderungen vorschlagen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          path=tools/build-osmium.sh
+          base=$(gh api "$api/git/ref/heads/$BASE_BRANCH" --jq .object.sha)
+          source_at() {
+            gh api "$api/contents/$path?ref=$1" -H 'Accept: application/vnd.github.raw+json'
+          }
+          source_at "$base" > build-osmium.sh
+          : > changes.md
+
+          tag_commit() {
+            local repo=$1 tag=$2 object
+            object=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object)
+            while [ "$(jq -r .type <<< "$object")" = tag ]; do
+              object=$(gh api "repos/$repo/git/tags/$(jq -r .sha <<< "$object")" --jq .object)
+            done
+            jq -er 'select(.type == "commit") | .sha | select(test("^[0-9a-f]{40}$"))' <<< "$object"
+          }
+
+          check_release() {
+            local repo=$1 prefix=$2 pattern=$3 tag pinned latest commit
+            tag=$(sed -n "s/^${prefix}_TAG=//p" build-osmium.sh)
+            pinned=$(sed -n "s/^${prefix}_SHA=//p" build-osmium.sh)
+            latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+            if ! [[ "$tag" =~ $pattern && "$latest" =~ $pattern && "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Unerwartetes Versions- oder Commit-Format für $repo." >&2
+              return 1
+            fi
+            if [ "$(tag_commit "$repo" "$tag")" != "$pinned" ]; then
+              echo "Der Tag $tag in $repo weicht vom festgelegten Commit ab." >&2
+              return 1
+            fi
+            printf '%s: festgelegt %s, letzte Veröffentlichung %s\n' "$repo" "$tag" "$latest"
+            if [ "$latest" = "$tag" ] || [ "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -n 1)" = "$tag" ]; then
+              return
+            fi
+            commit=$(tag_commit "$repo" "$latest")
+            sed -i -e "s/^${prefix}_TAG=.*/${prefix}_TAG=$latest/" \
+                   -e "s/^${prefix}_SHA=.*/${prefix}_SHA=$commit/" build-osmium.sh
+            printf -- '- %s von %s auf %s (`%s`)\n' "$repo" "$tag" "$latest" "$commit" >> changes.md
+          }
+
+          check_release osmcode/osmium-tool OSMIUM_TOOL '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          check_release osmcode/libosmium LIBOSMIUM '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          check_release mapbox/protozero PROTOZERO '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          check_release microsoft/vcpkg VCPKG '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$'
+          if [ ! -s changes.md ]; then
+            echo 'Keine neuere Veröffentlichung gefunden.'
+            exit 0
+          fi
+
+          # Gleiche Vorschläge verwenden denselben Branch. Geschlossene Vorschläge bleiben geschlossen.
+          proposal=$(sha256sum changes.md | cut -c1-16)
+          branch="automation/nativ-abgleich-$proposal"
+          ref="refs/heads/$branch"
+          state=$(gh api --method GET "$api/pulls" -f state=all -f base="$BASE_BRANCH" \
+            -f head="$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].state // ""')
+          if [ "$state" = closed ]; then
+            echo "Der Vorschlag für $branch wurde bereits geschlossen."
+            exit 0
+          fi
+
+          head=$(gh api "$api/git/matching-refs/heads/$branch" --jq ".[] | select(.ref == \"$ref\") | .object.sha")
+          if [ -z "$head" ]; then
+            head=$(gh api "$api/git/refs" -f ref="$ref" -f sha="$base" --jq .object.sha)
+          fi
+          title='Update: Native Abhängigkeiten anheben'
+          if [ "$head" = "$base" ]; then
+            head=$(jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" \
+              --arg head "$head" --arg title "$title" --arg path "$path" --rawfile source build-osmium.sh '
+              {query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+               variables: {input: {branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+               expectedHeadOid: $head, message: {headline: $title},
+               fileChanges: {additions: [{path: $path, contents: ($source | @base64)}]}}}}' |
+              gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid)
+          elif [ -z "$state" ]; then
+            source_at "$head" | cmp - build-osmium.sh
+          fi
+          if [ -z "$state" ]; then
+            gh api "$api/pulls" -f base="$BASE_BRANCH" -f head="$branch" \
+              -f title="$title" -F body=@changes.md --jq .html_url
+          fi
+
+          # Pull Requests aus GITHUB_TOKEN brauchen eine Freigabe für ihre Ereignisläufe.
+          runs=$(gh api --method GET "$api/actions/workflows/release.yml/runs" -f branch="$branch" \
+            -f head_sha="$head" -f event=workflow_dispatch --jq .total_count)
+          if [ "$runs" = 0 ]; then
+            gh api "$api/actions/workflows/release.yml/dispatches" -f ref="$branch"
+          fi

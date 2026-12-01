@@ -97,7 +97,7 @@ Voraussetzungen: Node 18 oder neuer, Git und osmium-tool.
 
 ```bash
 brew install osmium-tool        # macOS; Linux: Paket osmium-tool; Windows: conda-forge (osmium-tool)
-npm install                     # lädt Electron (einzige Abhängigkeit, nur für die Entwicklung)
+npm install                     # lädt Electron und electron-builder für die Entwicklung
 npm run app                     # startet die App
 ```
 
@@ -120,7 +120,7 @@ VCPKG_ROOT=~/vcpkg tools/build-osmium.sh   # osmium statisch gebaut nach vendor/
 npm run dist                               # electron-builder, Ergebnis in dist/
 ```
 
-`tools/build-osmium.sh` baut osmium-tool v1.19.1 mit festen Versionen von libosmium und protozero; Boost, bzip2, expat, lz4, zlib und nlohmann-json kommen über vcpkg und werden statisch gelinkt. Das Skript prüft, dass die Datei nur an Systembibliotheken hängt, und legt die Lizenztexte nach `vendor/licenses/`. vcpkg holt man mit `git clone https://github.com/microsoft/vcpkg ~/vcpkg && ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics`.
+`tools/build-osmium.sh` baut osmium-tool mit libosmium und protozero. Es prüft die Tags dieser drei Projekte gegen die festgelegten Commits. Boost, bzip2, expat, lz4, zlib und nlohmann-json kommen über vcpkg und werden statisch gelinkt. Das Skript prüft, dass die Datei nur an Systembibliotheken hängt, und legt die Lizenztexte nach `vendor/licenses/`. Der Release-Bau holt vcpkg per Commit. Für einen lokalen Bau checkt man nach dem Klonen denselben Commit mit `git -C ~/vcpkg checkout --detach "$(tools/build-osmium.sh --vcpkg-commit)"` aus und startet `~/vcpkg/bootstrap-vcpkg.sh -disableMetrics`.
 
 Die Releases baut GitHub Actions (`.github/workflows/release.yml`) für Windows x64, macOS Apple Silicon und Linux x64. Ablauf für eine neue Version:
 
@@ -162,7 +162,7 @@ Serverstandort geprüft am 29.11.2026 über die IP-Adressen und die RIPE-Datenba
 
 **Lizenzlink:** Der Hinweis „© OpenStreetMap-Mitwirkende, ODbL“ auf der Karte verlinkt auf `https://www.openstreetmap.org/copyright` (OpenStreetMap Foundation, Großbritannien). Ein Klick öffnet den Browser des Systems; die App selbst lädt von dort nichts. Es ist die einzige Adresse, die sie so öffnen darf.
 
-**Für die Entwicklung**, nicht für die laufende App: npm und GitHub (USA) liefern Electron beim `npm install`; die Releases sollen auf GitHub erscheinen. Ein Download der App verrät nichts über einen Einsatz.
+**Für die Entwicklung** liefern npm und GitHub (USA) die Pakete und veröffentlichen die App-Releases. GitHub Dependabot schlägt Updates für Electron, electron-builder und die GitHub Actions vor. Ein GitHub-Workflow gleicht wöchentlich die festgelegten Commits der nativen Abhängigkeiten mit den neuesten Veröffentlichungen ab und startet bei einem Updatevorschlag einen Release-Probelauf. Ein Download der App verrät nichts über einen Einsatz.
 
 ## Datenquellen
 

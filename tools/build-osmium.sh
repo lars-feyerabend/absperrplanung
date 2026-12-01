@@ -7,16 +7,29 @@
 #
 # Braucht git, cmake, einen C++-Compiler (Xcode-Werkzeuge, build-essential oder Visual Studio) und vcpkg. vcpkg wird
 # über VCPKG_ROOT oder VCPKG_INSTALLATION_ROOT gefunden (auf den Runnern von GitHub vorinstalliert). Lokal:
-#   git clone https://github.com/microsoft/vcpkg ~/vcpkg && ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+#   git clone https://github.com/microsoft/vcpkg ~/vcpkg
+#   git -C ~/vcpkg checkout --detach "$(tools/build-osmium.sh --vcpkg-commit)"
+#   ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
 #   VCPKG_ROOT=~/vcpkg tools/build-osmium.sh
 # Die Abhängigkeiten sind dieselben wie im CI von osmium-tool, aber mit statischen Triplets, damit keine DLLs oder
 # dylibs mitgeliefert werden müssen.
 set -euo pipefail
 
 # Feste Versionen; eine Änderung hier baut osmium im CI neu (der Cache-Schlüssel hängt am Inhalt dieser Datei)
-OSMIUM_TOOL=v1.19.1
-LIBOSMIUM=v2.23.1
-PROTOZERO=v1.8.2
+OSMIUM_TOOL_TAG=v1.19.1
+OSMIUM_TOOL_SHA=18ac055a71ffebefb3b7407c0d324e2532770a79
+LIBOSMIUM_TAG=v2.23.1
+LIBOSMIUM_SHA=97dccf105391d410701ae8bd52170dc0ee041373
+PROTOZERO_TAG=v1.8.2
+PROTOZERO_SHA=af2f6e274e0a873a00e34d8c9ab99fca76898047
+VCPKG_TAG=2026.10.16
+VCPKG_SHA=9eec002df1cd109f8f104cd966a763daf9751489
+
+if [ "${1:-}" = --vcpkg-commit ]; then
+  printf '%s\n' "$VCPKG_SHA"
+  exit 0
+fi
+
 PORTS=(boost-program-options bzip2 expat lz4 zlib nlohmann-json)
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,19 +50,28 @@ VCPKG="$VCPKG_ROOT/vcpkg"; [ -x "$VCPKG.exe" ] && VCPKG="$VCPKG.exe"
 
 DEST="$ROOT/vendor/osmium/$PLATFORM"
 LIC="$ROOT/vendor/licenses"
-echo "osmium-tool $OSMIUM_TOOL für $PLATFORM (vcpkg-Triplet $TRIPLET)"
+echo "osmium-tool $OSMIUM_TOOL_TAG für $PLATFORM (vcpkg-Triplet $TRIPLET)"
 
 # Quellen
 mkdir -p "$WORK"
-fetch() { # Repository, Tag, Ordner
-  if [ ! -d "$WORK/$3/.git" ] || [ "$(git -C "$WORK/$3" describe --tags --exact-match 2>/dev/null)" != "$2" ]; then
-    rm -rf "${WORK:?}/$3"
-    git clone --quiet --depth 1 --branch "$2" "https://github.com/$1.git" "$WORK/$3"
+fetch() {
+  local repository=$1 tag=$2 expected=$3
+  local source="$WORK/${repository##*/}"
+  if [ ! -d "$source/.git" ] || ! git -C "$source" rev-parse --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1; then
+    rm -rf "${source:?}"
+    git clone --quiet --depth 1 --branch "$tag" "https://github.com/$repository.git" "$source"
+  fi
+  local tagged head
+  tagged=$(git -C "$source" rev-parse --verify "refs/tags/$tag^{commit}")
+  head=$(git -C "$source" rev-parse --verify HEAD)
+  if [ "$tagged" != "$expected" ] || [ "$head" != "$expected" ]; then
+    echo "$repository: Tag $tag oder ausgecheckter Commit weicht von $expected ab." >&2
+    exit 1
   fi
 }
-fetch osmcode/osmium-tool "$OSMIUM_TOOL" osmium-tool
-fetch osmcode/libosmium "$LIBOSMIUM" libosmium
-fetch mapbox/protozero "$PROTOZERO" protozero
+fetch osmcode/osmium-tool "$OSMIUM_TOOL_TAG" "$OSMIUM_TOOL_SHA"
+fetch osmcode/libosmium "$LIBOSMIUM_TAG" "$LIBOSMIUM_SHA"
+fetch mapbox/protozero "$PROTOZERO_TAG" "$PROTOZERO_SHA"
 
 # Abhängigkeiten
 "$VCPKG" install --triplet "$TRIPLET" --disable-metrics "${PORTS[@]}"
