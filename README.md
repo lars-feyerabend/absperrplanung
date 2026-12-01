@@ -53,7 +53,7 @@ In wenigen Minuten zur ersten Absperrung, ohne Konto und ohne weitere Software:
 4. **Ort wählen:** Adresse, Ort oder Koordinaten oben suchen oder in der Übersichtskarte einen Punkt setzen. Koordinaten gehen als Dezimalgrad wie bei Google Maps („50.757389, 6.159270“) oder als UTMREF („32U LB 12345 67890“). Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht und nennt die Region, die fehlt (ADR-0006).
 5. **Abschätzen oder gleich planen:** „Abschätzen“ zeigt Posten und Kräfte für einen Radius oder den Radius für vorhandene Kräfte, mit Diagramm und Vorschau in der Karte; „Radius übernehmen“ beginnt die Planung. „Ohne Abschätzung planen“ nimmt den Radius aus der Kopfleiste.
 6. **Planen:** Posten verschieben, löschen oder von Hand setzen, Markierungen und taktische Zeichen einzeichnen, messen (siehe „Planen von Hand“). Offene Zugänge zeigt die App rot.
-7. **Ausdruck:** „Postenliste erzeugen …“ öffnet die Druckansicht mit Lageübersicht, Postenliste und auf Wunsch Handkarten, farbig oder für Schwarzweiß. Oben rechts stehen „Drucken“ und „PDF speichern“; das PDF entsteht direkt, ohne den Druckdialog, und landet dort, wo man es im Dialog des Systems ablegt.
+7. **Ausdruck:** „Postenliste erzeugen …“ öffnet die Druckansicht mit Lageübersicht, Postenliste und auf Wunsch Handkarten, farbig oder für Schwarzweiß. Oben rechts stehen „Drucken“ und „PDF speichern“; das PDF entsteht direkt, ohne den Druckdialog, und landet dort, wo man es im Dialog des Systems ablegt. Sind mehrere Vorschauen offen, speichert jede ihre eigenen Einträge.
 8. **Aktualisieren:** Im Dialog „Regionen“ die Region wählen und „Aktualisieren“ drücken, oder oben „Alle aktualisieren“. Die App lädt nur die täglichen Änderungsdateien (Köln etwa 0,15 MB je Tag) und baut das Paket neu auf.
 
 Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mittelpunkt. Nach dem Schließen ist kein Einsatzort mehr auf dem Gerät gespeichert, außer in einer Planungsdatei, die man selbst gespeichert hat.
@@ -89,7 +89,7 @@ Die Werkzeuge stehen links in der Karte, sobald die Planung läuft (ADR-0007). V
 
 Den Seitenbereich mit Postenliste und Markierungen blendet der Knopf rechts oben in der Kopfleiste ein und aus. Rückgängig und Wiederholen gehen über ⌘ Z und ⇧ ⌘ Z oder die Pfeile im Seitenbereich. „Neu berechnen“ ersetzt alle Posten, lässt Markierungen aber stehen.
 
-**Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel.
+**Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel. Beim Öffnen bleibt die bisherige Planung samt Speicherziel aktiv, bis die neue Datei und ihre Kartendaten bereit sind. Fehlt eine Region, nennt die App die wartende Datei. Sobald die Region geladen ist, setzt sie das Öffnen fort.
 
 ## Selbst bauen und entwickeln
 
@@ -139,7 +139,7 @@ REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs
 ```
 
-`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test braucht macOS und läuft in Claude Code nur außerhalb der Sandbox.
+`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test prüft auch die Schließwarnung, den Dateiwechsel und den Inhalt der PDFs aus zwei gleichzeitig geöffneten Vorschauen. Er braucht macOS und `pdftotext` aus Poppler und läuft außerhalb der Sandbox.
 
 `test/karte-tempo.mjs` misst, wie schnell die Karte beim Verschieben und Zoomen folgt (Modus „Abschätzen“, 1000 m in Wuppertal-Elberfeld, Zeichenzeit je Bild und lange Aufgaben). Er braucht den Ordner einer installierten Region, die Wuppertal enthält (Regierungsbezirk Düsseldorf), liest ihn nur und läuft ebenfalls nur außerhalb der Sandbox.
 
