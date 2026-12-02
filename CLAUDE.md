@@ -6,7 +6,7 @@ Anleitung für Claude Code in diesem Repository. Angelegt am 15.11.2026 nach dem
 
 **Absperrplanung** ist ein Werkzeug für das THW und andere Hilfsorganisationen zur Planung von Absperrungen, entstanden für den Ortsverband Aachen. Seit dem 29.11.2026 ist sie eine Electron-App, die offline arbeitet (ADR-0005): Sie lädt die Kartendaten einer Region einmal von Geofabrik, bereitet sie mit osmium zu einem Regionspaket auf und rechnet danach ohne Anfrage nach außen. Man wählt per Offline-Suche, Koordinaten oder Tipp in die Übersichtskarte einen Mittelpunkt; die App bestimmt die Absperrposten mit einem Minimalschnitt im Wegenetz. Dazu gibt es zwei Rechenwege (Personal für Radius, Radius für Personal), eine Ortsbeschreibung je Posten, Koordinaten im Google-Maps-Format und als UTMREF sowie eine Druckansicht mit Postenliste und A4-Handkarten.
 
-Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.11.2026 als ZIP mit einem Commit. Wie die App rechnet, steht in `README.md`. Warum etwas so entschieden ist, steht in den ADRs unter `docs/adr/`. Was gerade läuft, steht im Memory-Eintrag `memory/project_stand.md`.
+Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.11.2026 als ZIP mit einem Commit. Wie die App rechnet, steht in `README.md`. Warum etwas so entschieden ist, steht in den ADRs unter `docs/adr/`. Was gerade läuft, steht im lokalen Auto-Memory (siehe „Memory-Ablage“), nicht im Repository.
 
 ## Aufbau
 
@@ -40,7 +40,7 @@ fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
 test/release-smoke.mjs  prüft das fertige Paket mit seinem osmium und der Aachener Testregion unter test/fixtures/.
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs); Bildzeit der Karte (test/karte-tempo.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
-memory/                 Auto-Memory dieses Projekts (siehe unten)
+memory/                 Auto-Memory, nur lokal und von Git ausgeschlossen (siehe unten)
 LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften, Zeichen, Electron, OSM-Daten
 ```
 ## Befehle
@@ -70,6 +70,7 @@ Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der ent
 - **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`), weil sie im THW-Kontext benutzt wird. Schriften seit 29.11.2026 (Maintainer): Inter für die Oberfläche, IBM Plex Mono für Zahlen, Koordinaten und Postennummern. Posten einheitlich Orange (`--post`), freie Posten grau; das Overlay „Gesperrter Bereich“ grün und rot. Das App-Icon zeigt den Zahnkranz aus dem THW-Logo (ohne Buchstaben, Innenkante geglättet) hinter einer flachen rot-weißen Bake, die ihn seitlich ganz verdeckt, im macOS-Raster (Squircle 824 von 1024). Die Rechte am Zahnkranz liegen beim THW; der Maintainer nutzt ihn ohne Erlaubnis und trägt das Risiko bewusst (29.11.2026, THIRD-PARTY-NOTICES.md). In der Kopfleiste steht nur die Wortmarke, ohne Logo (Maintainer). Quelle: `assets/icon/icon.svg`, PNG daraus gerendert. Ein neutrales Grundgerüst gilt hier nicht.
 - **Keine CSS-Klassen**, die Werbeblocker ausblenden: `ad`, `banner`, `promo`, `teaser`, `popup`, `social`, `share`, `cookie`, `widget` und ähnliche, auch nicht als Präfix.
 - **Deployment** fasst Claude erst nach Rückfrage an (Maintainer, 15.11.2026). Seit 29.11.2026 eingerichtet (ADR-0005, Nachtrag Build und Release). 🔴 Ein Tag `v*` veröffentlicht sofort ein Release: Tags setzt und pusht Claude nur auf ausdrückliches Go des Maintainers für genau diese Version.
+- 🔴 **Nichts Persönliches und kein interner Arbeitsstand in Git oder auf GitHub:** Das Repository ist öffentlich. Persönliche Angaben und der laufende Arbeitsstand gehören weder in committete Dateien noch in Commit-Nachrichten, Branchnamen oder Pull Requests, sondern ins lokale Memory oder in Dateien, die über `.git/info/exclude` ausgeschlossen sind. Dateien nennen bei Entscheidungen den Maintainer, keinen Namen. Vor jedem Commit und Push prüfen.
 
 ## Arbeitsweise mit dem Maintainer
 
@@ -97,7 +98,7 @@ Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der ent
 - Kleine Commits mit deutschsprachigen Nachrichten im Format `Typ: Beschreibung` (Init, Add, Update, Fix, Docs, Cleanup, Refactor, Checkpoint).
 - **Kein `Co-Authored-By`-Header** in Commits.
 - Commits werden signiert. Adresse und Signaturschlüssel stehen nur in der lokalen Git-Konfiguration dieses Klons und müssen auf einem zweiten Rechner neu gesetzt werden.
-- Remote: öffentliches Repository `lars-feyerabend/absperrplanung` auf GitHub, angelegt am 15.11.2026. Beim Push `git push origin main` ohne `-u`, weil die globale Git-Konfiguration den Upstream für `main` schon setzt.
+- Remote: öffentliches Repository `lars-feyerabend/absperrplanung` auf GitHub, neu angelegt am 03.12.2026. Verweise wie „Pull Request 14“ in älteren Texten und Commit-Nachrichten meinen das erste Repository vom 15.11.2026; dessen Pull Requests gibt es nicht mehr. Beim Push `git push origin main` ohne `-u`, weil die globale Git-Konfiguration den Upstream für `main` schon setzt.
 - Nie `--no-verify`, nie `git push --force`, keine destruktiven Resets ohne Bestätigung.
 
 ## Sorgfalt
@@ -115,7 +116,7 @@ Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der ent
 
 ## Memory-Ablage
 
-🔴 **Das Auto-Memory dieses Projekts liegt in `memory/`**, nicht unter `~/.claude/projects/`. Gesteuert wird das über `autoMemoryDirectory` in `.claude/settings.local.json` (absoluter Pfad, die Datei ist von Git ausgeschlossen und fehlt auf einem zweiten Rechner). Einträge mit Frontmatter (`name`, `description`, `metadata.type`), Index in `memory/MEMORY.md`, Querverweise als `[[slug]]`.
+🔴 **Das Auto-Memory dieses Projekts liegt im Ordner `memory/` des Projektordners und kommt nie in Git** (`.gitignore`, seit 02.12.2026), nicht unter `~/.claude/projects/`. Gesteuert wird das über `autoMemoryDirectory` in `.claude/settings.local.json` (absoluter Pfad; die Datei ist ebenfalls von Git ausgeschlossen). Auf einem zweiten Rechner fehlen beide; das Memory wird dann von Hand übertragen. Einträge mit Frontmatter (`name`, `description`, `metadata.type`), Index in `memory/MEMORY.md`, Querverweise als `[[slug]]`.
 
 ## Dokumentation pflegen
 
