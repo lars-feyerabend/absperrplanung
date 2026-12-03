@@ -3,7 +3,7 @@
 - **Status:** Angenommen; umgesetzt am 29.11.2026 auf dem Branch `manuelle-planung`
 - **Datum:** 29.11.2026
 - **Entschieden von:** Maintainer, im Dialog mit Claude; Einzelheiten der Umsetzung von Claude, wo unten so vermerkt
-- **Quelle:** Sitzung vom 29.11.2026; Entscheidungen im Einzelnen in `memory/project_stand.md` unter „Manuelle Planung“
+- **Quelle:** Sitzung vom 29.11.2026; Entscheidungen im Einzelnen im Projektstand des Maintainers (lokales Memory, nicht im Repository) unter „Manuelle Planung“
 
 ## Kontext
 

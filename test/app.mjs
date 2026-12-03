@@ -220,7 +220,15 @@ await until(`!document.title.startsWith('•')`);
 const savedA = readFileSync(PLANFILE, 'utf8');
 ok(JSON.parse(savedA).marks.length === 1 && readFileSync(SECOND_PLAN, 'utf8') === invalid, 'Speichern übernimmt die Änderung in A und erhält B bytegenau.');
 
-const other = { ...file, center: { ...file.center, label: 'Übung B' } };
+const defaults = () => ev(`JSON.parse(localStorage.getItem('absperrplanung-v1'))`);
+const beforeImport = await defaults();
+const other = { ...file, center: { ...file.center, label: 'Übung B' }, settings: { ...file.settings, merge: 17 } };
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...other, posts: [{ ...file.posts[0], per: -1 }] }));
+await openFile();
+for (let i = 0; i < 100 && !dialogs.some((s) => s.includes('„Kräfte je Posten“')); i++) await sleep(100);
+ok(dialogs.some((s) => s.includes('„Kräfte je Posten“')) && (await ev('document.title')).startsWith('A.absperrplanung')
+  && (await markNames()).length === 1 && await ev(`+document.getElementById('merge').value`) === beforeImport.merge
+  && (await defaults()).merge === beforeImport.merge, 'Die Mengenprüfung lässt die aktive Planung und ihre Standardwerte unverändert.');
 writeFileSync(SECOND_PLAN, JSON.stringify({ ...other, center: { ...other.center, lat: 0, lon: 0 } }));
 await openFile();
 ok(await until(`!document.getElementById('pendingfile').hidden`) && (await ev('document.title')).startsWith('A.absperrplanung') && (await markNames()).length === 1, 'Beim Warten auf die Region von B bleibt A aktiv.');
@@ -228,6 +236,7 @@ ok(await until(`!document.getElementById('pendingfile').hidden`) && (await ev('d
 writeFileSync(SECOND_PLAN, JSON.stringify(other));
 await openFile();
 ok(await until(`document.title.startsWith('B.absperrplanung')`, 20000) && await ev(`document.getElementById('clabel').textContent === 'Übung B' && document.getElementById('pendingfile').hidden`) && (await markNames()).length === 2 && await ev(`document.querySelectorAll('#posts li').length`) === nPosts && (await sumText()).includes('alle Zugänge gesperrt'), 'Die gültige Planung B öffnet mit ihrem Mittelpunkt, ihren Posten und beiden Markierungen.');
+ok(await ev(`+document.getElementById('merge').value`) === 17 && (await defaults()).merge === beforeImport.merge, 'Der Abstand aus der Datei gilt nur für die geöffnete Planung.');
 await ev(`(document.querySelectorAll('#posts li')[0].click(), document.querySelector('#info [data-a=plus]').click(), 1)`);
 await saveFile();
 await until(`!document.title.startsWith('•')`);
@@ -284,11 +293,18 @@ async function connectPreview(exclude) {
   await pev(`(() => { const a = document.querySelector('input[data-k]'); if (!a) return 0; a.value = '12:30'; a.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   const synced = await pev(`(() => { const a = document.querySelector('input[data-k]'); return a ? [...document.querySelectorAll('[data-k="' + a.getAttribute('data-k') + '"]')].every((x) => x.value === '12:30') : true; })()`);
   ok(synced, 'Eingaben im Druckfenster gleichen sich ab (Verhalten ohne eingebettetes Skript)');
-  writeFileSync(SECOND_PLAN, JSON.stringify({ ...savedB, center: { ...savedB.center, label: 'Übung C' } }));
+  ok((await defaults()).merge === beforeImport.merge && savedB.settings.merge === 17, 'Auch nach dem Drucken steht der Datei-Abstand nur in der gespeicherten Planung.');
+  // Ohne eingeschaltete Wegeart bleibt die Planung sichtbar und jede gedruckte Handkarte trägt den Prüfbedarf.
+  const disabled = savedB.settings.cats.map((c) => ({ ...c, on: false }));
+  writeFileSync(SECOND_PLAN, JSON.stringify({ ...savedB, settings: { cats: disabled }, center: { ...savedB.center, label: 'Übung C' } }));
   await openFile();
   if (!await until(`document.getElementById('clabel').textContent === 'Übung C'`, 20000)) throw new Error('Die Planung für die zweite Vorschau fehlt.');
-  await ev(`(document.getElementById('print').click(), document.getElementById('printgo').click(), 1)`);
+  ok((await sumText()).includes('Dichtheit nicht prüfbar') && await ev(`+document.getElementById('merge').value`) === beforeImport.merge, 'Die neue Datei verwendet den ursprünglichen Standardabstand und meldet das unbrauchbare Netz.');
+  await ev(`(document.getElementById('print').click(), 1)`);
+  ok(await ev(`document.getElementById('printwarn').textContent.includes('Dichtheit nicht prüfbar')`), 'Der Druckdialog meldet den Prüfbedarf.');
+  await ev(`(document.getElementById('printgo').click(), 1)`);
   const b = await connectPreview(a.id);
+  ok(await b.pev(`[...document.querySelectorAll('.sheet')].every((page) => page.querySelector('.warnbox')?.textContent.includes('Dichtheit nicht prüfbar'))`), 'Übersicht, Postenliste und alle Handkarten nennen den Prüfbedarf.');
   ok((await pev('document.title')).includes('Übung B') && (await b.pev('document.title')).includes('Übung C'), 'Die Vorschauen zeigen zwei unterschiedliche Planungstitel.');
   async function fillPreview(view, title, name) {
     await view.pev(`(() => {
@@ -303,6 +319,7 @@ async function connectPreview(exclude) {
     await view.pev(`(document.getElementById('dopdf').click(), 1)`);
     for (let i = 0; i < 300 && !(await view.pev(`!document.getElementById('dopdf').disabled`)); i++) await sleep(100);
     const body = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
+    ok(body.includes('Dichtheit nicht prüfbar') === (view === b), 'Der Prüfhinweis im PDF gehört zur gewählten Planung.');
     ok(body.includes(title) && body.includes(name) && !body.includes(otherTitle) && !body.includes(otherName), `Im PDF stehen Einsatz und Name der gewählten Vorschau: ${title}, ${name}.`);
   }
   await fillPreview(a, 'ÜbungAlpha', 'Nora');
@@ -318,6 +335,25 @@ async function connectPreview(exclude) {
   await exportPreview(a, pdfAgain, 'ÜbungAlpha', 'Nora', 'ÜbungBravo', 'Lutz');
   void pev('window.close()'); pw.close();
 }
+
+const shifted = structuredClone(other);
+shifted.center.label = 'Übung Wegzuordnung';
+const assigned = shifted.posts.find((p) => p.blocks.nodes.length || p.blocks.segs.length);
+assigned.lat += 0.02;
+writeFileSync(SECOND_PLAN, JSON.stringify(shifted));
+await openFile();
+ok(await until(`document.getElementById('clabel').textContent === 'Übung Wegzuordnung'`, 20000)
+  && (await sumText()).includes('Dichtheit nicht prüfbar') && await ev(`document.getElementById('hintline').textContent.includes('Wegzuordnung')`), 'Eine widersprüchliche Wegzuordnung öffnet mit Prüfhinweis.');
+await ev(`(() => { const q = document.getElementById('q'); q.value = ${JSON.stringify(UTMREF)}; document.getElementById('searchform').requestSubmit(); return 1; })()`);
+ok(await until(`document.getElementById('ph-wahl').classList.contains('on')`)
+  && await ev(`+document.getElementById('merge').value`) === beforeImport.merge
+  && JSON.stringify((await defaults()).cats) === JSON.stringify(beforeImport.cats), 'Ein neuer Mittelpunkt verwendet wieder die persönlichen Berechnungseinstellungen.');
+
+// Der Test löscht nur die Region im eigenen temporären Datenordner.
+ok(await ev(`window.absperr.remove(${JSON.stringify(region.id)})`), 'Installierte Region über die App gelöscht.');
+ok((await ev('window.absperr.regions()')).length === 0 &&
+  !existsSync(join(userData, 'regionen', region.id.replace(/[^a-z0-9_-]/gi, '_'))),
+  'Nach dem Löschen fehlt die Region im Bestand und auf der Platte.');
 
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur Verbindungen zu Geofabrik
 clearInterval(sampler); sample();

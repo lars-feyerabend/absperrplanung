@@ -91,6 +91,10 @@ Den Seitenbereich mit Postenliste und Markierungen blendet der Knopf rechts oben
 
 **Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel. Beim Öffnen bleibt die bisherige Planung samt Speicherziel aktiv, bis die neue Datei und ihre Kartendaten bereit sind. Fehlt eine Region, nennt die App die wartende Datei. Sobald die Region geladen ist, setzt sie das Öffnen fort.
 
+Die Berechnungseinstellungen einer geöffneten Datei gelten für diese Planung. Wer dort Optionen ändert, speichert sie mit der Planung. Bei einem neuen Mittelpunkt gelten wieder die persönlichen Standardwerte. Überschreitet eine Datei die Mengengrenzen für Posten, Kräfte, Wegreferenzen, Markierungen oder Druck, nennt die App den Grund und lässt die bisherige Planung geöffnet.
+
+**Dichtheit nicht prüfbar.** Dieser Hinweis erscheint, wenn eine gespeicherte Wegzuordnung nicht zur Position des Postens passt, die Linie zu nah am Datenrand liegt oder das berücksichtigte Wegenetz schon ohne Posten keinen inneren Knoten mit dem äußeren Rand verbindet. Der Grund steht auch auf Lageübersicht, Postenliste und Handkarten. Einen Posten mit ungeklärter Zuordnung kann man prüfen und neu setzen. Die vorläufigen Grenzen stehen in [ADR-0010 (Planimport und Prüfung der Dichtheit)](docs/adr/0010-planimport-und-dichtheit.md).
+
 ## Selbst bauen und entwickeln
 
 Voraussetzungen: Node 18 oder neuer, Git und osmium-tool.
@@ -101,7 +105,9 @@ npm install                     # lädt Electron und electron-builder für die E
 npm run app                     # startet die App
 ```
 
-Die App sucht osmium in dieser Reihenfolge: Umgebungsvariable `OSMIUM_PATH`, im fertigen Build unter `resources/bin/<plattform>-<arch>/`, dann `/opt/homebrew/bin` und `/usr/local/bin`, zuletzt im Suchpfad. Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`).
+Die gepackte App verwendet ausschließlich das mitgelieferte osmium unter `resources/bin/<plattform>-<arch>/`. Fehlt es, fordert die App zur Neuinstallation auf. In der Entwicklung sucht die App zuerst über `OSMIUM_PATH`, dann in `/opt/homebrew/bin` und `/usr/local/bin` und zuletzt im Suchpfad.
+
+Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`). Die App löscht nur installierte Regionen, deren Ordner direkt in diesem Ordner liegen. Beim Aktualisieren gilt die Region als aktuell, wenn die gültige Sequenznummer des Servers mit der installierten übereinstimmt. Meldet der Server einen ungültigen oder älteren Stand, zeigt die App einen Fehler an.
 
 In der Entwicklung bietet der Dialog „Regionen“ zusätzlich „Auszug aus Datei übernehmen“: Ein schon vorhandener Auszug (`…-latest.osm.pbf` mit der passenden `.poly`-Datei daneben) wird ohne Download übernommen. So muss Geofabrik nicht bei jedem Versuch neu liefern.
 
@@ -124,8 +130,8 @@ npm run dist                               # electron-builder, Ergebnis in dist/
 
 Die Releases baut GitHub Actions (`.github/workflows/release.yml`) für Windows x64, macOS Apple Silicon und Linux x64. Ablauf für eine neue Version:
 
-1. Version in `package.json` setzen (etwa `0.3.0`), committen und nach `main` bringen.
-2. Tag setzen und pushen: `git tag v0.3.0` und `git push origin v0.3.0`. Der Tag muss zur Version passen, sonst bricht der Lauf ab.
+1. Bei Codeänderungen die Minor-Version in `package.json` und der Sperrdatei erhöhen (etwa von `1.0.3` auf `1.1.0`), committen und nach `main` bringen. Patch-Versionen sind für automatische Releases mit reinen Abhängigkeitsupdates vorgesehen.
+2. Den freigegebenen Tag setzen und pushen, etwa mit `git tag v1.1.0` und `git push origin v1.1.0`. Der Tag muss zur Version passen, sonst bricht der Lauf ab.
 3. Der Lauf baut alle drei Plattformen und veröffentlicht das Release mit Prüfsummen direkt. „Run workflow“ in GitHub ist ein Probelauf ohne Release; die Dateien liegen dann als Artefakte am Lauf.
 
 macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0005, Entscheidung 8). Ein lokal gebautes DMG kann mit einem Entwicklerzertifikat aus dem eigenen Schlüsselbund signiert sein; zum Weitergeben gelten nur die Builds aus GitHub Actions.
@@ -133,13 +139,23 @@ macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0
 ### Tests
 
 ```bash
-npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader und Suche
+npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader, Suche und Regionsoperationen
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs
 ```
 
-`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test prüft auch die Schließwarnung, den Dateiwechsel und den Inhalt der PDFs aus zwei gleichzeitig geöffneten Vorschauen. Er braucht macOS und `pdftotext` aus Poppler und läuft außerhalb der Sandbox.
+Der Paket-Rauchtest startet auf Linux die entpackte App unter einem virtuellen Bildschirm (Node 22, nach dem Paketieren):
+
+```bash
+xvfb-run -a node test/release-smoke.mjs dist/linux-unpacked/absperrplanung dist/linux-unpacked/resources/bin/linux-x64/osmium
+```
+
+Der Test baut die Aachener Testregion mit dem osmium des geprüften Pakets in einem frischen Datenordner auf. Er prüft App-Version, Offline-Suche, Postenzahl und Dichtheit bei festem Mittelpunkt und Radius, Druckfenster, unbehandelte Ausnahmen und beide Netzprotokolle. Die Sollwerte stehen in `test/fixtures/sollwerte.json`. Der Aufruf von osmium durch die App bei einer Regionsinstallation bleibt ungeprüft.
+
+Der Linux-Rauchtest läuft in jedem Release-Bau, auch bei Probeläufen für Abhängigkeitsupdates. Alle drei Plattformen werden gebaut und ihr beigelegtes osmium wird geprüft. Beim Push eines Release-Tags startet der Lauf zusätzlich die App vom DMG, nach stiller NSIS-Installation und aus dem AppImage. Für einen Probelauf lässt sich in „Run workflow“ die Option für den vollständigen Test einschalten. Ein Lauf allein mit dem Linux-Rauchtest kann plattformspezifische Startfehler unter macOS und Windows übersehen.
+
+`npm run test:app` startet die App, übernimmt den Auszug und prüft Start ohne Region, Übersicht, Suche, Posten, die Sperre am Regionsrand, UTMREF, Posten löschen und von Hand setzen samt Lücken-Prüfung, Markierung und taktisches Zeichen, Speichern und Öffnen ohne Spur im Datenordner, das Druckfenster mit Übersicht quer, Legende und Handkarten und die Netzverbindungen der App auf Systemebene (`lsof`). Erwartet sind nur Verbindungen zu Geofabrik und zur Fernsteuerung auf 127.0.0.1. Der Test prüft auch die Schließwarnung, den Dateiwechsel, den Inhalt der PDFs aus zwei gleichzeitig geöffneten Vorschauen und das Löschen der installierten Testregion. Er braucht macOS und `pdftotext` aus Poppler und läuft außerhalb der Sandbox.
 
 `test/karte-tempo.mjs` misst, wie schnell die Karte beim Verschieben und Zoomen folgt (Modus „Abschätzen“, 1000 m in Wuppertal-Elberfeld, Zeichenzeit je Bild und lange Aufgaben). Er braucht den Ordner einer installierten Region, die Wuppertal enthält (Regierungsbezirk Düsseldorf), liest ihn nur und läuft ebenfalls nur außerhalb der Sandbox.
 
@@ -189,6 +205,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 - `electron/main.mjs` Hauptprozess: Fenster, Menü, Protokoll `app://`, Netzsperre, Druckfenster, Planung als Datei
 - `electron/preload.cjs` Schnittstelle `window.absperr` zwischen Oberfläche und Hauptprozess
 - `electron/regions.mjs` Regionen: Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
+- `electron/region-operations.mjs` prüft den Regionsstand, das Löschziel und die Auswahl von osmium
 - `electron/worker.mjs` Hintergrundprozess für osmium und den Aufbau
 - `tools/region-build.mjs` baut das Regionspaket aus einem Auszug
 - `src/regionformat.js` Zeilenformat der Zellen

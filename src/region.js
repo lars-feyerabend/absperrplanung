@@ -80,10 +80,13 @@ export async function collectElements(lat, lon, readers) {
 }
 
 /** Schlüssel aller Zellen, die ein Rechteck in Breite und Länge berühren. */
-export function cellsInBox(lat1, lon1, lat2, lon2) {
+export function cellsInBox(lat1, lon1, lat2, lon2, limit = Infinity) {
+  const a1 = Math.floor(Math.min(lat1, lat2) / CELL_DLAT), a2 = Math.floor(Math.max(lat1, lat2) / CELL_DLAT);
+  const o1 = Math.floor(Math.min(lon1, lon2) / CELL_DLON), o2 = Math.floor(Math.max(lon1, lon2) / CELL_DLON);
+  if (![a1, a2, o1, o2].every(Number.isSafeInteger) || (a2 - a1 + 1) * (o2 - o1 + 1) > limit) return null;
   const out = [];
-  for (let a = Math.floor(Math.min(lat1, lat2) / CELL_DLAT); a <= Math.floor(Math.max(lat1, lat2) / CELL_DLAT); a++)
-    for (let o = Math.floor(Math.min(lon1, lon2) / CELL_DLON); o <= Math.floor(Math.max(lon1, lon2) / CELL_DLON); o++) out.push(`${a}_${o}`);
+  for (let a = a1; a <= a2; a++)
+    for (let o = o1; o <= o2; o++) out.push(`${a}_${o}`);
   return out;
 }
 

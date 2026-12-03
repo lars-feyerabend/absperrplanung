@@ -1,5 +1,5 @@
 import { CATS, buildNetwork, plan, total, seal, postAt, numberPosts, toPlanPosts, fromPlanPosts } from './plan.js';
-import { createHistory, newId, serialize, parse } from './planung.js';
+import { createHistory, newId, serialize, parse, PLAN_LIMITS } from './planung.js';
 import { newMark, project, hitMark, hitHandle, moveHandle, translate, insertVertex, MIN_PTS, fmtLen, measureLength } from './marks.js';
 import { gridLines } from './grid.js';
 import { renderMarkList, renderMarkEditor } from './ui/markierungen.js';
@@ -23,7 +23,22 @@ const S = { r: 300, merge: 5, tol: 25, minPer: 2, bt: false, mode: 'r', avail: 3
 const KEY = 'absperrplanung-v1';
 try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); delete saved.center; Object.assign(S, saved); } catch { /* leer */ }
 CATS.forEach((c) => { if (S.cats[c.id]) { c.on = !!S.cats[c.id].on; c.per = +S.cats[c.id].per || 0; } });
-function save() { try { S.cats = {}; CATS.forEach((c) => { S.cats[c.id] = { on: c.on, per: c.per }; }); localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* egal */ } }
+let planDefaults = null;
+function currentSettings() {
+  const { tol, merge, minPer, bt } = S;
+  return { tol, merge, minPer, bt, cats: CATS.map(({ id, on, per }) => ({ id, on, per })) };
+}
+function applySettings({ cats = [], ...values }) {
+  Object.assign(S, values);
+  for (const { id, on, per } of cats) {
+    const category = CATS.find((c) => c.id === id);
+    if (category) Object.assign(category, { on, per });
+  }
+}
+function save() {
+  const { cats, ...defaults } = planDefaults || currentSettings();
+  try { localStorage.setItem(KEY, JSON.stringify({ ...S, ...defaults, cats: Object.fromEntries(cats.map(({ id, on, per }) => [id, { on, per }])) })); } catch { /* egal */ }
+}
 save(); // überschreibt einen älteren Eintrag, der noch einen Mittelpunkt enthielt
 
 const API = window.absperr || null; // Schnittstelle der Electron-App (electron/preload.cjs)
@@ -57,7 +72,7 @@ function planSeal(net, posts, radius, tol, bt) {
   const result = net ? seal(net, posts, radius, tol, { bt }) : null;
   // Bei einer Lücke erreicht die Flutung von innen die halbe Karte. Blau bleibt auf die Linie begrenzt.
   const line = posts.reduce((d, p) => Math.max(d, Math.hypot(p.x, p.y)), radius + tol) + 20;
-  return { seal: result, sealGeo: result ? { inside: segCoords(net, result.inside, line), leak: segCoords(net, result.leak, Infinity) } : null };
+  return { seal: result, sealGeo: result && !result.unchecked ? { inside: segCoords(net, result.inside, line), leak: segCoords(net, result.leak, Infinity) } : null };
 }
 function segCoords(n, set, maxD) {
   const out = [];
@@ -108,6 +123,7 @@ function newCenter(lat, lon, label, sub, o) {
   if (savingPlan) { flash('Die Planung wird gerade gespeichert.'); return; }
   if (pl.dirty && (pl.posts.length || pl.marks.length) && !confirm('Die Planung hat ungespeicherte Änderungen. Ein neuer Ort beginnt eine neue Planung, und die Änderungen gehen dabei verloren. Fortfahren?')) return;
   documentVersion++;
+  if (planDefaults) { applySettings(planDefaults); planDefaults = null; options.sync(); rIn.value = S.r; }
   resetPlan(); hist.clear(); searching = false; $('q').blur(); finishCandidate(); fileName = null; API?.newPlan(); updateTitle();
   setCenter(lat, lon, label, sub, o);
 }
@@ -191,6 +207,7 @@ function compute(full) {
   }
   const res = plan(st.net, S.r, opts());
   st.preview = decorate(res.posts); st.cuts = res.cuts; st.sel = -1;
+  st.previewReason = S.r > 0 ? seal(st.net, st.preview, S.r, S.tol, { bt: S.bt }).reason : '';
   renderSide(); renderChart(); hideInfo(); draw();
 }
 function renderEstimate() {
@@ -206,7 +223,9 @@ function renderEstimate() {
   renderReach();
 }
 function renderReach() {
-  const el = $('reach'); if (S.mode !== 'p' || !st.best) { el.classList.remove('on'); return; }
+  const el = $('reach');
+  if (st.previewReason) { el.textContent = `Dichtheit nicht prüfbar. ${st.previewReason}`; el.classList.add('on'); return; }
+  if (S.mode !== 'p' || !st.best) { el.classList.remove('on'); return; }
   const b = st.best; let t;
   if (b.best.r >= 1000) t = `Mit ${fmt(S.avail)} Kräften lässt sich der volle Radius von <strong>1.000 m</strong> absperren.`;
   else { t = `Mit ${fmt(S.avail)} Kräften reicht es bis <strong>${fmt(b.best.r)} m</strong>.`; if (b.next) t += ` Für ${fmt(b.next.r)} m wären ${fmt(b.next.total)} Kräfte nötig.`; }
@@ -243,11 +262,9 @@ function recalc() {
 function planHints() {
   const h = [], sl = st.seal;
   if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
-  const lost = pl.posts.filter((p) => p.lost).length;
-  if (lost) h.push({ text: `${fmt(lost)} ${lost === 1 ? 'Posten passt' : 'Posten passen'} nicht mehr zu den Kartendaten, die seit dem Speichern aktualisiert wurden, und ${lost === 1 ? 'sperrt' : 'sperren'} nicht mehr alles. Bitte prüfen und neu setzen.`, warn: true });
   if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
-  if (sl?.unchecked) h.push({ text: 'Die Linie liegt zu nah am Rand der geladenen Daten. Ob sie dicht ist, lässt sich nicht prüfen.', warn: true });
-  else if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
+  if (sl?.unchecked) h.push({ text: `Dichtheit nicht prüfbar. ${sl.reason}`, warn: true });
+  if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
   return h;
 }
 
@@ -293,7 +310,7 @@ function select(i, focus) {
     + (ui === 'planen' ? `<button class="iconbtn del" data-a="del" type="button" aria-label="Posten löschen" title="Löschen (Entf)">${TRASH}</button>` : '')
     + `<button class="iconbtn" data-a="x" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`
     + `<div class="ibody"><div class="ititle">${esc(p.desc.text)}</div><div class="imeta">${esc([p.desc.kinds, p.desc.shift].filter(Boolean).join(', '))}</div></div>`
-    + (ui === 'planen' ? `<div class="iper"><span>Einsatzkräfte</span><span class="stepper"><button type="button" data-a="minus" aria-label="Eine Kraft weniger"${p.per <= 1 ? ' disabled' : ''}>−</button><output aria-live="polite">${p.per}</output><button type="button" data-a="plus" aria-label="Eine Kraft mehr"${p.per >= 20 ? ' disabled' : ''}>+</button></span></div>` : '')
+    + (ui === 'planen' ? `<div class="iper"><span>Einsatzkräfte</span><span class="stepper"><button type="button" data-a="minus" aria-label="Eine Kraft weniger"${p.per <= 1 ? ' disabled' : ''}>−</button><output aria-live="polite">${p.per}</output><button type="button" data-a="plus" aria-label="Eine Kraft mehr"${p.per >= PLAN_LIMITS.peoplePerPost ? ' disabled' : ''}>+</button></span></div>` : '')
     + `<div class="icoords"><button class="copy" type="button" data-copy="${utm}" title="UTMREF kopieren"><span class="v">${utm}</span>${COPY}</button>`
     + `<button class="copy sec" type="button" data-copy="${dec}" title="Dezimalgrad kopieren"><span class="v">${dec}</span>${COPY}</button></div>`;
   info.querySelector('[data-a=x]').addEventListener('click', () => select(-1));
@@ -346,8 +363,8 @@ async function loadViewDetail() {
   if (viewDetail.busy) { viewDetail.again = true; return; } // nach dem laufenden Laden noch einmal
   const [la1, lo1] = st.proj.toLL(view.cx - W / 2 / view.s, view.cy - H / 2 / view.s);
   const [la2, lo2] = st.proj.toLL(view.cx + W / 2 / view.s, view.cy + H / 2 / view.s);
-  const keys = cellsInBox(la1, lo1, la2, lo2);
-  if (keys.length > VIEW_CELLS_MAX) return;
+  const keys = cellsInBox(la1, lo1, la2, lo2, VIEW_CELLS_MAX);
+  if (!keys) return;
   const key = `${st.proj.lat0},${st.proj.lon0}|${keys.join(' ')}`;
   if (key === viewDetail.key) return;
   viewDetail.busy = true;
@@ -554,7 +571,7 @@ function deletePost(i) { if (i < 0 || i >= pl.posts.length) return; record(); pl
 /** Einsatzkräfte eines Postens von Hand ändern (1 bis 20); bleibt beim Verschieben erhalten, „Neu berechnen“ setzt zurück. */
 function setPer(i, d) {
   const p = pl.posts[i]; if (!p) return;
-  const v = Math.min(20, Math.max(1, p.per + d)); if (v === p.per) return;
+  const v = Math.min(PLAN_LIMITS.peoplePerPost, Math.max(1, p.per + d)); if (v === p.per) return;
   record(); p.per = v; p.perSet = true; pl.edited = true; renderSide(); select(i, false);
 }
 function setTool(t) {
@@ -672,7 +689,7 @@ $('print').addEventListener('click', () => {
   if (ui !== 'planen' || !pl.posts.length) return;
   $('withmaps').checked = !!S.withMaps; $('bw').checked = !!S.printGray;
   const sl = st.seal, w = $('printwarn');
-  const msg = sl?.unchecked ? 'Ob die Linie dicht ist, lässt sich nicht prüfen: Sie liegt zu nah am Rand der geladenen Daten.'
+  const msg = sl?.unchecked ? `Dichtheit nicht prüfbar. ${sl.reason}`
     : sl?.open ? `Achtung: ${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.` : '';
   w.textContent = msg; w.hidden = !msg;
   $('printdlg').showModal();
@@ -683,7 +700,7 @@ function startPrint() {
   const gray = !!S.printGray;
   openPrintWindow({
     savePdf: API?.savePdf,
-    posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: pl.posts.length ? st.seal?.open || 0 : 0, unchecked: !!st.seal?.unchecked,
+    posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: st.seal?.open, reason: st.seal?.reason,
     daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
     gridFor: S.grid ? (v, w, h) => gridLines(st.proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
     prepare: async (box) => { await loadSymbols(gray); return printData(box); },
@@ -700,8 +717,8 @@ async function loadSymbols(gray) {
 // Reicht der Ausschnitt über die Daten um den Mittelpunkt (1,7 km) hinaus, lädt der Druck die Zellen dafür nach
 async function printData([x1, y1, x2, y2]) {
   if (Math.max(Math.abs(x1), Math.abs(x2), Math.abs(y1), Math.abs(y2)) <= R_WAYS - 50) return st.data;
-  const [la1, lo1] = st.proj.toLL(x1, y1), [la2, lo2] = st.proj.toLL(x2, y2), keys = cellsInBox(la1, lo1, la2, lo2);
-  if (keys.length > 64) return st.data; // sehr großer Ausschnitt: nur die Daten um den Mittelpunkt
+  const [la1, lo1] = st.proj.toLL(x1, y1), [la2, lo2] = st.proj.toLL(x2, y2), keys = cellsInBox(la1, lo1, la2, lo2, PLAN_LIMITS.printCells);
+  if (!keys) return st.data; // Sehr große Ausschnitte verwenden die Daten um den Mittelpunkt.
   return (await cellsData(keys)).data;
 }
 $('printcancel').onclick = $('printclose').onclick = () => $('printdlg').close();
@@ -921,7 +938,7 @@ async function savePlanUI(as) {
   if (!API || ui !== 'planen' || !st.net) { flash('Gespeichert wird eine Planung; dafür zuerst einen Ort wählen und planen.'); return; }
   const regs = regionsUI.regions().filter((r) => (st.regionsUsed || []).includes(r.id)).map((r) => ({ region: r.name, stand: r.timestamp || null }));
   const text = serialize({ center, radius: pl.radius, phase: 'planen', posts: toPlanPosts(pl.posts, st.net, st.data.proj), marks: pl.marks },
-    { tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt, cats: CATS.map((c) => ({ id: c.id, on: c.on, per: c.per })) }, regs);
+    currentSettings(), regs);
   const savedRevision = revision;
   savingPlan = true;
   try {
@@ -966,27 +983,22 @@ async function tryCandidate() {
     const area = await loadCenterArea(lat, lon);
     if (candidate !== next) return;
     const { plan, settings } = next;
-    const minPer = Number.isFinite(settings?.minPer) ? settings.minPer : S.minPer;
-    const tol = Number.isFinite(settings?.tol) ? settings.tol : S.tol, bt = settings ? !!settings.bt : S.bt;
-    const cats = (settings?.cats || []).map((c) => ({ cat: CATS.find((x) => x.id === c.id), on: !!c.on, per: +c.per || 0 }));
     if (pl.dirty && !confirm('Die Planung hat ungespeicherte Änderungen. Verwerfen und eine andere öffnen?')) return;
 
     // Das Wegenetz verweist auf die gemeinsamen Wegearten. Scheitert die Zuordnung, gelten wieder die Werte von A.
-    const previous = CATS.map(({ on, per }) => ({ on, per }));
+    const previous = { r: S.r, ...currentSettings() }, defaults = planDefaults || previous;
     let posts, preparedSeal;
     try {
-      for (const { cat, on, per } of cats) if (cat) Object.assign(cat, { on, per });
-      posts = numberPosts(decorate(fromPlanPosts(plan.posts, area.net, area.data.proj, { minPer, R: plan.radius }), null, area));
-      preparedSeal = planSeal(area.net, posts, plan.radius, tol, bt);
+      applySettings(defaults);
+      if (settings) applySettings(settings);
+      posts = numberPosts(decorate(fromPlanPosts(plan.posts, area.net, area.data.proj, { minPer: S.minPer, R: plan.radius }), null, area));
+      preparedSeal = planSeal(area.net, posts, plan.radius, S.tol, S.bt);
     } catch (e) {
-      CATS.forEach((cat, i) => Object.assign(cat, previous[i]));
+      applySettings(previous);
       throw e;
     }
-    if (settings) {
-      Object.assign(S, { minPer, tol, bt });
-      if (Number.isFinite(settings.merge)) S.merge = settings.merge;
-      save(); options.sync();
-    }
+    planDefaults = defaults;
+    options.sync(); rIn.value = S.r;
     ++st.loadSeq; documentVersion++;
     center = plan.center;
     Object.assign(st, area, { proj: area.data.proj, preview: [], cuts: 0, curve: null, best: null, loading: false, msel: -1 });
