@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join, dirname, normalize, extname, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, writeFile, appendFile, stat } from 'node:fs/promises';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { networkLog } from './network-log.mjs';
 import * as regions from './regions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..');
@@ -20,8 +21,7 @@ const ICON = join(ROOT, 'assets', 'icon', 'icon-512.png'); // Fenstersymbol unte
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
-let logFile = null;
-const blocked = (what) => { console.warn('Netzsperre:', what); if (logFile) appendFile(logFile, `${new Date().toISOString()} ${what}\n`).catch(() => {}); };
+let blocked = () => {};
 
 const securePrefs = { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false, navigateOnDragDrop: false };
 
@@ -31,7 +31,7 @@ app.on('web-contents-created', (_, wc) => {
   wc.setWindowOpenHandler(({ url }) => {
     if (url === 'about:blank' || url === '') return { action: 'allow', overrideBrowserWindowOptions: { width: 900, height: 1000, autoHideMenuBar: true, webPreferences: securePrefs } };
     if (url === LICENSE_URL) shell.openExternal(LICENSE_URL);
-    else blocked('Fenster ' + url);
+    else blocked('Fenster');
     return { action: 'deny' };
   });
   const previews = new Map();
@@ -40,7 +40,7 @@ app.on('web-contents-created', (_, wc) => {
     previews.set(frameName, win);
     win.once('closed', () => previews.delete(frameName));
   });
-  wc.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) { e.preventDefault(); blocked('Navigation ' + url); } });
+  wc.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) { e.preventDefault(); blocked('Navigation'); } });
   wc.on('will-attach-webview', (e) => e.preventDefault());
 });
 
@@ -151,14 +151,15 @@ const progressTo = (e) => (p) => { if (!e.sender.isDestroyed()) e.sender.send('r
 const changed = async (job) => { try { return await job; } finally { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('regions:changed'); } };
 
 app.whenReady().then(() => {
-  logFile = join(app.getPath('userData'), 'netzsperre.log');
+  blocked = networkLog(join(app.getPath('userData'), 'netzsperre.log'));
+  regions.initNetwork();
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_, __, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
   // Die Oberfläche darf nur eigene Dateien laden; alles andere wird abgebrochen und protokolliert
   ses.webRequest.onBeforeRequest((d, cb) => {
     const ok = /^(app|data|blob|devtools|chrome-extension):/.test(d.url) || d.url === 'about:blank';
-    if (!ok) blocked(`${d.resourceType} ${d.url}`);
+    if (!ok) blocked('Anfrage');
     cb(ok ? {} : { cancel: true });
   });
   protocol.handle('app', serve);
