@@ -4,26 +4,16 @@
 import { app, utilityProcess } from 'electron';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, createWriteStream, statSync, copyFileSync } from 'node:fs';
-import { readFile, appendFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-import { get, request as httpsRequest } from 'node:https';
-import { brotliDecompressSync } from 'node:zlib';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, copyFileSync } from 'node:fs';
+import { get } from 'node:https';
+import { readCell, readPackedText, PACKED_LIMIT } from './region-package.mjs';
+import { createRegionTransfer, GEOFABRIK_HOST, LIMIT, verifyPbf } from './region-transfer.mjs';
+import { networkLog } from './network-log.mjs';
 import { prepareIndex, search as searchIndex } from '../src/search.js';
 import { parsePoly, coverage as coverageOf, inPoly } from '../src/coverage.js';
 import { readJSON, readReplicationState, regionFolderName, removeInstalledRegion, resolveOsmiumPath, validSequence } from './region-operations.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const GEOFABRIK_HOST = 'download.geofabrik.de';
-// Geofabrik leitet große Auszüge (etwa ganz Deutschland) auf den Spiegel der GWDG in Göttingen um. Geprüft am 29.11.2026
-// nach ADR-0003 (Betreiber GWDG mbH Göttingen, Adressen laut RIPE in Netzen der GWDG in Deutschland), erlaubt vom Maintainer.
-// Der Spiegel ist nur als Ziel einer Weiterleitung von Geofabrik erlaubt und nur unterhalb seines Geofabrik-Ordners.
-export const MIRRORS = [{ host: 'ftp.gwdg.de', path: '/pub/misc/openstreetmap/download.geofabrik.de/' }];
-function allowed(u, viaRedirect) {
-  if (u.protocol !== 'https:') return false;
-  if (u.hostname === GEOFABRIK_HOST) return true;
-  return viaRedirect && MIRRORS.some((m) => u.hostname === m.host && u.pathname.startsWith(m.path));
-}
 const INDEX_URL = `https://${GEOFABRIK_HOST}/index-v1.json`;
 const MAX_DIFFS = 45; // mehr Tage Rückstand: lieber den Auszug neu laden
 
@@ -31,33 +21,12 @@ const root = () => { const d = join(app.getPath('userData'), 'regionen'); mkdirS
 const dirOf = (id) => join(root(), regionFolderName(id));
 
 // ---------- Netz: nur Geofabrik und, als Ziel einer Weiterleitung, dessen Spiegel ----------
-function request(url, { onData, maxRedirects = 3, redirected = false } = {}) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    if (!allowed(u, redirected)) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
-    // Jede Anfrage ins Netz steht in netz.log im Datenordner, damit nachprüfbar bleibt, was die App geladen hat
-    appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} ${u.href}\n`).catch(() => {});
-    get(u, { headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
-        res.resume(); resolve(request(new URL(res.headers.location, u).href, { onData, maxRedirects: maxRedirects - 1, redirected: true })); return;
-      }
-      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode} für ${u.pathname}`)); return; }
-      resolve(res);
-    }).on('error', reject);
+let transfer;
+export function initNetwork() {
+  transfer = createRegionTransfer({
+    get, userAgent: `Absperrplanung/${app.getVersion()} (Electron)`,
+    log: networkLog(join(app.getPath('userData'), 'netz.log')),
   });
-}
-async function fetchText(url) { const res = await request(url); let s = ''; res.setEncoding('utf8'); for await (const c of res) s += c; return s; }
-async function download(url, file, onProgress) {
-  const res = await request(url), total = Number(res.headers['content-length']) || 0, hash = createHash('md5'), out = createWriteStream(file);
-  let done = 0, last = 0;
-  for await (const chunk of res) {
-    hash.update(chunk); done += chunk.length;
-    if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
-    if (Date.now() - last > 250) { last = Date.now(); onProgress?.({ phase: 'herunterladen', done, total }); }
-  }
-  await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
-  onProgress?.({ phase: 'herunterladen', done, total });
-  return hash.digest('hex');
 }
 
 // ---------- Hintergrundprozess ----------
@@ -92,27 +61,33 @@ function poly(id) {
 /** Zelltexte aller installierten Regionen: [{ id, texts: { schlüssel: text } }] */
 export async function cells(keys) {
   const out = [];
+  let remaining = PACKED_LIMIT.cellBatch;
+  const uniqueKeys = new Set(keys);
   for (const r of list()) {
     const texts = {};
-    await Promise.all(keys.map(async (k) => {
-      if (!/^-?\d+_-?\d+$/.test(k)) return;
+    for (const k of uniqueKeys) {
+      if (!/^-?\d+_-?\d+$/.test(k)) continue;
       const f = join(dirOf(r.id), 'paket', 'cells', k + '.br');
-      if (existsSync(f)) texts[k] = brotliDecompressSync(await readFile(f)).toString('utf8');
-    }));
+      if (existsSync(f)) {
+        const data = await readCell(f, Math.min(remaining, PACKED_LIMIT.cell));
+        remaining -= data.length;
+        texts[k] = data.toString('utf8');
+      }
+    }
     if (Object.keys(texts).length) out.push({ id: r.id, texts });
   }
   return out;
 }
 export function overview() {
   return list().map((r) => {
-    if (!cache.overview.has(r.id)) cache.overview.set(r.id, JSON.parse(brotliDecompressSync(readFileSync(join(dirOf(r.id), 'paket', 'overview.json.br')))));
+    if (!cache.overview.has(r.id)) cache.overview.set(r.id, JSON.parse(readPackedText(join(dirOf(r.id), 'paket', 'overview.json.br'), PACKED_LIMIT.overview)));
     const p = poly(r.id);
     return { id: r.id, name: r.name, ov: cache.overview.get(r.id), outline: p ? p.filter((x) => !x.hole).map((x) => x.pts) : [] };
   });
 }
 export function search(q, near) {
   const ixs = list().map((r) => {
-    if (!cache.search.has(r.id)) cache.search.set(r.id, prepareIndex(JSON.parse(brotliDecompressSync(readFileSync(join(dirOf(r.id), 'paket', 'search.json.br'))))));
+    if (!cache.search.has(r.id)) cache.search.set(r.id, prepareIndex(JSON.parse(readPackedText(join(dirOf(r.id), 'paket', 'search.json.br'), PACKED_LIMIT.search))));
     return cache.search.get(r.id);
   });
   return searchIndex(ixs, q, { near });
@@ -136,7 +111,7 @@ async function catalogFull({ online = true } = {}) {
   const f = join(root(), 'geofabrik-index.json');
   if (!online && !existsSync(f)) throw new Error('Regionsverzeichnis noch nicht geladen');
   const fresh = existsSync(f) && Date.now() - statSync(f).mtimeMs < 7 * 864e5;
-  if (online && !fresh) { try { writeFileSync(f, await fetchText(INDEX_URL)); } catch (e) { if (!existsSync(f)) throw e; } }
+  if (online && !fresh) { try { await transfer.file(INDEX_URL, f, LIMIT.catalog); } catch (e) { if (!existsSync(f)) throw e; } }
   cache.index = JSON.parse(readFileSync(f, 'utf8')).features;
   return cache.index;
 }
@@ -161,25 +136,12 @@ async function smallestRegionFor(points) {
 }
 export async function size(id) {
   const p = (await catalogFull()).find((f) => f.properties.id === id)?.properties; if (!p) return null;
-  const res = await request(p.urls.pbf); res.destroy(); return Number(res.headers['content-length']) || null;
+  return transfer.head(p.urls.pbf);
 }
 
 // Größen der Auszüge für die Liste im Dialog: HEAD-Anfragen an Geofabrik, höchstens vier zugleich, für eine Woche in
 // groessen.json zwischengespeichert. Auch diese Anfragen stehen in netz.log.
 let sizeCache = null;
-function headSize(url, redirects = 3, redirected = false) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    if (!allowed(u, redirected)) { reject(new Error('Adresse nicht erlaubt: ' + u.hostname)); return; }
-    appendFile(join(app.getPath('userData'), 'netz.log'), `${new Date().toISOString()} HEAD ${u.href}\n`).catch(() => {});
-    const req = httpsRequest(u, { method: 'HEAD', headers: { 'User-Agent': `Absperrplanung/${app.getVersion()} (Electron)` } }, (res) => {
-      res.resume();
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { resolve(headSize(new URL(res.headers.location, u).href, redirects - 1, true)); return; }
-      resolve(res.statusCode === 200 ? Number(res.headers['content-length']) || null : null);
-    });
-    req.on('error', reject); req.setTimeout(15000, () => req.destroy(new Error('Zeitüberschreitung'))); req.end();
-  });
-}
 export async function sizes(ids) {
   const f = join(root(), 'groessen.json');
   if (!sizeCache) sizeCache = readJSON(f) || {};
@@ -187,7 +149,7 @@ export async function sizes(ids) {
   for (const id of ids) { const c = sizeCache[id]; if (c && Date.now() - c.t < 7 * 864e5) out[id] = c.n; else if (byId.get(id)?.urls?.pbf) todo.push(id); }
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => {
-    while (i < todo.length) { const id = todo[i++]; try { const n = await headSize(byId.get(id).urls.pbf); sizeCache[id] = { n, t: Date.now() }; out[id] = n; } catch { out[id] = null; } }
+    while (i < todo.length) { const id = todo[i++]; try { const n = await transfer.head(byId.get(id).urls.pbf); sizeCache[id] = { n, t: Date.now() }; out[id] = n; } catch { out[id] = null; } }
   }));
   if (todo.length) writeFileSync(f, JSON.stringify(sizeCache));
   return out;
@@ -217,11 +179,12 @@ export function install(id, onProgress) {
     if (!p) throw new Error('Unbekannte Region ' + id);
     const d = dirOf(id); mkdirSync(d, { recursive: true });
     const tmp = join(d, 'auszug.neu.osm.pbf');
-    const md5 = await download(p.urls.pbf, tmp, onProgress);
-    const want = (await fetchText(p.urls.pbf + '.md5')).trim().split(/\s+/)[0];
-    if (want && want !== md5) { rmSync(tmp, { force: true }); throw new Error('Prüfsumme des Auszugs stimmt nicht, bitte erneut laden.'); }
-    writeFileSync(join(d, 'region.poly'), await fetchText(p.urls.poly));
-    renameSync(tmp, join(d, 'auszug.osm.pbf'));
+    try {
+      const md5 = await transfer.file(p.urls.pbf, tmp, LIMIT.pbf, { onProgress, checksum: true });
+      verifyPbf(md5, await transfer.text(p.urls.pbf + '.md5', LIMIT.checksum));
+      await transfer.file(p.urls.poly, join(d, 'region.poly'), LIMIT.polygon);
+      renameSync(tmp, join(d, 'auszug.osm.pbf'));
+    } finally { rmSync(tmp, { force: true }); }
     const meta = await buildInto(id, p.name, join(d, 'auszug.osm.pbf'), osmium, onProgress);
     const region = { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
     writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
@@ -235,23 +198,26 @@ export function update(id, onProgress) {
     busy = 'Region aktualisieren';
     const d = dirOf(id), region = readJSON(join(d, 'region.json'));
     if (!region?.updates || !validSequence(region.sequence)) throw new Error('Für diese Region ist keine Aktualisierung möglich; bitte neu laden.');
-    const state = await fetchText(region.updates + '/state.txt');
+    const state = await transfer.text(region.updates + '/state.txt', LIMIT.state);
     const { sequence: remote, timestamp: stamp, upToDate } = readReplicationState(region.sequence, state);
     if (upToDate) return { ...region, upToDate: true };
     if (remote - region.sequence > MAX_DIFFS) throw new Error(`Der Stand ist ${remote - region.sequence} Tage alt. Bitte die Region neu laden.`);
     const osmium = osmiumPath();
     const files = [];
-    for (let s = region.sequence + 1; s <= remote; s++) {
-      const p = String(s).padStart(9, '0'), f = join(d, `aenderung-${s}.osc.gz`);
-      onProgress?.({ phase: 'herunterladen', done: s - region.sequence - 1, total: remote - region.sequence, unit: 'Dateien' });
-      await download(`${region.updates}/${p.slice(0, 3)}/${p.slice(3, 6)}/${p.slice(6)}.osc.gz`, f);
-      files.push(f);
+    try {
+      for (let s = region.sequence + 1; s <= remote; s++) {
+        const p = String(s).padStart(9, '0'), f = join(d, `aenderung-${s}.osc`);
+        onProgress?.({ phase: 'herunterladen', done: s - region.sequence - 1, total: remote - region.sequence, unit: 'Dateien' });
+        await transfer.file(`${region.updates}/${p.slice(0, 3)}/${p.slice(3, 6)}/${p.slice(6)}.osc.gz`, f, LIMIT.diff, { expandedMax: LIMIT.expandedDiff });
+        files.push(f);
+      }
+      const neu = join(d, 'auszug.neu.osm.pbf');
+      await work({ cmd: 'apply', osmium, pbf: join(d, 'auszug.osm.pbf'), changes: files, out: neu }, onProgress);
+      await buildInto(id, region.name, neu, osmium, onProgress);
+      renameSync(neu, join(d, 'auszug.osm.pbf'));
+    } finally {
+      for (const f of files) rmSync(f, { force: true });
     }
-    const neu = join(d, 'auszug.neu.osm.pbf');
-    await work({ cmd: 'apply', osmium, pbf: join(d, 'auszug.osm.pbf'), changes: files, out: neu }, onProgress);
-    await buildInto(id, region.name, neu, osmium, onProgress);
-    renameSync(neu, join(d, 'auszug.osm.pbf'));
-    files.forEach((f) => rmSync(f, { force: true }));
     const next = { ...region, sequence: remote, timestamp: stamp || region.timestamp, updated: new Date().toISOString() };
     writeFileSync(join(d, 'region.json'), JSON.stringify(next, null, 2));
     return next;

@@ -14,6 +14,10 @@ Entstanden ist der erste Stand in einem Claude-Chat; übergeben wurde er am 15.1
 electron/main.mjs       Hauptprozess: Fenster, Protokoll app://, Netzsperre, bestätigtes Speicherziel und Zuordnung der Druckfenster
 electron/preload.cjs    Schnittstelle window.absperr zur Oberfläche
 electron/regions.mjs    Regionen: Geofabrik-Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
+electron/region-transfer.mjs  prüft Netzablauf, Ziele, Fristen, Speicherplatz und Übertragungsgrößen
+electron/region-package.mjs   begrenzt das Entpacken von Zellen, Übersicht und Suchindex
+electron/app-files.mjs        prüft die kanonischen Dateipfade für app://
+electron/network-log.mjs      begrenzt Inhalt und Größe beider Netzprotokolle
 electron/region-operations.mjs  prüft den Regionsstand, das Löschziel und die Auswahl von osmium
 electron/worker.mjs     Hintergrundprozess für osmium und den Aufbau
 tools/region-build.mjs  baut das Regionspaket (Zellen, Übersicht, Suchindex) aus einem Auszug
@@ -31,7 +35,7 @@ src/describe.js         Ortsbeschreibung je Posten
 src/coords.js           Google-Maps-Format, UTMREF hin und zurück, Erkennen von Koordinaten
 src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersichtsebene)
 src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
-tools/zeichen-import.mjs liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
+tools/zeichen-import.mjs prüft die SHA-256-Summe und liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
 tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vendor/ (vcpkg, ADR-0005 Nachtrag Build)
 .github/dependabot.yml Dependabot prüft npm-Pakete und GitHub Actions auf Updates.
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
@@ -47,7 +51,7 @@ LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften,
 
 ```bash
 npm run app          # startet die Electron-App (vorher npm install; osmium muss installiert sein)
-npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader, Suche und Regionsoperationen
+npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader, Suche, Regionsoperationen, Übertragungsgrenzen und App-Dateien
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=<auszug.osm.pbf> npm run test:app   # App und PDF-Inhalte mit pdftotext prüfen, nur außerhalb der Sandbox
 REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
@@ -65,6 +69,7 @@ Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der ent
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten dürfen nie still als vollständig gelten: Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht (ADR-0006). Jede Änderung am Paketformat muss den Abgleich mit den Daten vom 15.11.2026 bestehen (`REGION_DIR=… npm test`).
 - 🔴 **Nur Dienste aus der EU oder Großbritannien, vorzugsweise Deutschland** (Maintainer, 15.11.2026, um Großbritannien erweitert am 29.11.2026, ADR-0003): Betreiber und Server in der EU oder in Großbritannien. Bezüge zu anderen Ländern sind tabu, auch für Schriften, Bibliotheken von CDNs und Links. Auslieferung über ein Netz eines US-Anbieters (etwa Fastly) ist noch nicht entschieden, also nicht verwenden. Jeder Dienst steht mit Betreiber und Serverstandort im README unter „Externe Dienste“; ein neuer kommt erst nach Prüfung (IP-Adresse, RIPE-Datenbank, Impressum) hinzu.
 - **Regionsoperationen im Hauptprozess:** Nur ein gültiger Gleichstand gilt als aktuell. Löschen erfordert eine installierte Region mit einem eigenen Ordner direkt unter `regionen/`. Die gepackte App verwendet ausschließlich das beigelegte osmium. `OSMIUM_PATH` gilt nur in der Entwicklung.
+- Downloadtests verwenden ausschließlich einen lokalen HTTP-Server. Der App-Test verwendet für den Dateiimport einen lokalen Katalog.
 - **Geofabrik schonen:** Auszüge nur auf Anlass laden; zum Testen den vorhandenen Auszug übernehmen („Auszug aus Datei übernehmen“, `REGION_PBF`) statt neu herunterzuladen.
 - Dateioptionen gelten für die geöffnete Planung. Eine ungeklärte Wegzuordnung oder ein Wegenetz ohne prüfbare Verbindung von innen nach außen erfordert den Hinweis „Dichtheit nicht prüfbar“ auf Bildschirm und Papier. Die Node-Tests prüfen die Zuordnung und die Importgrenzen. Der App-Test prüft zusätzlich die persönlichen Standards beim Dateiwechsel und den Hinweis im PDF. Siehe ADR-0010 (Planimport und Prüfung der Dichtheit).
 - **Gestaltung:** Die App trägt bewusst THW-Blau (`#003399`), weil sie im THW-Kontext benutzt wird. Schriften seit 29.11.2026 (Maintainer): Inter für die Oberfläche, IBM Plex Mono für Zahlen, Koordinaten und Postennummern. Posten einheitlich Orange (`--post`), freie Posten grau; das Overlay „Gesperrter Bereich“ grün und rot. Das App-Icon zeigt den Zahnkranz aus dem THW-Logo (ohne Buchstaben, Innenkante geglättet) hinter einer flachen rot-weißen Bake, die ihn seitlich ganz verdeckt, im macOS-Raster (Squircle 824 von 1024). Die Rechte am Zahnkranz liegen beim THW; der Maintainer nutzt ihn ohne Erlaubnis und trägt das Risiko bewusst (29.11.2026, THIRD-PARTY-NOTICES.md). In der Kopfleiste steht nur die Wortmarke, ohne Logo (Maintainer). Quelle: `assets/icon/icon.svg`, PNG daraus gerendert. Ein neutrales Grundgerüst gilt hier nicht.

@@ -109,6 +109,10 @@ Die gepackte App verwendet ausschließlich das mitgelieferte osmium unter `resou
 
 Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`). Die App löscht nur installierte Regionen, deren Ordner direkt in diesem Ordner liegen. Beim Aktualisieren gilt die Region als aktuell, wenn die gültige Sequenznummer des Servers mit der installierten übereinstimmt. Meldet der Server einen ungültigen oder älteren Stand, zeigt die App einen Fehler an.
 
+Beim Laden eines Auszugs prüft die App die von Geofabrik angegebene MD5-Summe. Fehlt sie, endet der Vorgang mit einer Fehlermeldung. Für einen Auszug gelten 64 GiB und sechs Stunden, für eine tägliche Änderung 256 MiB komprimiert, 2 GiB entpackt und 30 Minuten. Eine Weiterleitung verlängert die Frist nicht. Die App berücksichtigt den freien Platz am Ziel und lässt beim Schreiben der Downloads 256 MiB frei. Der anschließende Paketbau braucht zusätzlichen Platz.
+
+Beim Lesen eines Pakets gelten entpackt 16 MiB je Zelle und 128 MiB je Zellabfrage, 128 MiB für die Übersicht und 256 MiB für den Suchindex einer Region.
+
 In der Entwicklung bietet der Dialog „Regionen“ zusätzlich „Auszug aus Datei übernehmen“: Ein schon vorhandener Auszug (`…-latest.osm.pbf` mit der passenden `.poly`-Datei daneben) wird ohne Download übernommen. So muss Geofabrik nicht bei jedem Versuch neu liefern.
 
 Ein Regionspaket lässt sich auch ohne App bauen:
@@ -139,7 +143,7 @@ macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0
 ### Tests
 
 ```bash
-npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader, Suche und Regionsoperationen
+npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader, Suche, Regionsoperationen, Übertragungsgrenzen und App-Dateien
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs
@@ -168,11 +172,11 @@ Der Linux-Rauchtest läuft in jedem Release-Bau, auch bei Probeläufen für Abh�
 | Dienst | Wofür | Betreiber | Server | Adresse im Code |
 |---|---|---|---|---|
 | Geofabrik Download | Regionsverzeichnis, Größe der Auszüge (Abfrage nur der Kopfzeilen, sieben Tage zwischengespeichert), Auszüge, Umrisse, tägliche Änderungsdateien; nur beim Öffnen des Dialogs „Regionen“ und beim Laden, Übernehmen oder Aktualisieren einer Region. Den Vorschlag einer fehlenden Region beim Planen sucht die App im zuletzt geladenen Verzeichnis auf der Platte, ohne Netz | Geofabrik GmbH, Karlsruhe, Deutschland | Hetzner, Finnland | `https://download.geofabrik.de` (`electron/regions.mjs`) |
-| Spiegel von Geofabrik bei der GWDG | Große Auszüge, auf die Geofabrik weiterleitet (etwa ganz Deutschland, ganz Europa); nur als Ziel einer solchen Weiterleitung und nur unterhalb des Geofabrik-Ordners | Gesellschaft für wissenschaftliche Datenverarbeitung mbH Göttingen (GWDG), Deutschland | GWDG, Göttingen, Deutschland | `https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/` (`electron/regions.mjs`, `MIRRORS`) |
+| Spiegel von Geofabrik bei der GWDG | Große Auszüge, auf die Geofabrik weiterleitet (etwa ganz Deutschland, ganz Europa); nur als Ziel einer solchen Weiterleitung und nur unterhalb des Geofabrik-Ordners | Gesellschaft für wissenschaftliche Datenverarbeitung mbH Göttingen (GWDG), Deutschland | GWDG, Göttingen, Deutschland | `https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/` (`electron/region-transfer.mjs`, `MIRRORS`) |
 
 Serverstandort geprüft am 29.11.2026 über die IP-Adressen und die RIPE-Datenbank. An Geofabrik geht dabei nur, welche Region geladen wird, nie ein Mittelpunkt.
 
-**Wie das abgesichert ist:** Die Oberfläche läuft über ein eigenes Protokoll (`app://`) mit einer Content-Security-Policy, die keine fremden Adressen erlaubt. Zusätzlich bricht der Hauptprozess jede Anfrage der Oberfläche ab, die nicht zur App gehört, und schreibt sie in `netzsperre.log` im Datenordner. Nur der Hauptprozess spricht mit dem Netz, und nur mit `download.geofabrik.de` und dessen Spiegel bei der GWDG, wenn Geofabrik dorthin weiterleitet; jede dieser Anfragen steht mit Uhrzeit in `netz.log` im Datenordner. Die App hat keinen automatischen Updater und keine Rechtschreibprüfung (die Wörterbücher kämen sonst von Google).
+Das Protokoll `app://` liefert die Startseite, das Stylesheet und Dateien aus `src/`, `fonts/` und `assets/`. Es prüft die Freigabe am aufgelösten Dateipfad. Die Content-Security-Policy beschränkt die Oberfläche auf eigene Inhalte. Der Hauptprozess blockiert fremde Anfragen und hält in `netzsperre.log` Uhrzeit und Art der Sperre fest. Bei Regionsanfragen stehen Uhrzeit, Methode und Dienstname in `netz.log`. Beide Protokolle behalten jeweils die aktuelle und die vorherige Datei mit höchstens 256 KiB pro Datei. Beim Start entfernt die App Protokolle im früheren Format mit vollständigen Adressen. Die App hat keinen automatischen Updater und keine Rechtschreibprüfung (die Wörterbücher kämen sonst von Google).
 
 **Nicht verwendet:** kein Overpass und kein Photon mehr (bis 29.11.2026 im Einsatz, ADR-0002, ADR-0003), keine Kachelserver (die Karte zeichnet die App selbst), keine Schriftdienste (Inter und IBM Plex Mono liegen unter `fonts/`), keine Google-Dienste (die Koordinaten stehen nur im Zahlenformat von Google Maps), keine Analyse- oder Werbedienste.
 
@@ -224,6 +228,6 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 - `src/regions-ui.js` Dialog „Regionen“
 - `src/ui/` Seitenbereich, Werkzeugleiste mit Gruppen, Dialog „Optionen“, Markierungen im Seitenbereich
 - `src/main.js` Oberfläche: Modi, Karte, Werkzeuge, Datei, Druckstart
-- `tools/zeichen-import.mjs` liest die taktischen Zeichen ein (`assets/zeichen/`)
+- `tools/zeichen-import.mjs` prüft die festgelegte SHA-256-Summe von `release.zip` und liest die taktischen Zeichen nach `assets/zeichen/` ein
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.

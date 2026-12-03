@@ -4,8 +4,7 @@
 // Projekts steht unter CC BY 4.0. Genannt werden Projekt und Autor trotzdem, in THIRD-PARTY-NOTICES.md und im Ausdruck.
 //
 // Aufruf: node tools/zeichen-import.mjs <release.zip>
-//   release.zip von https://github.com/jonas-koeritz/Taktische-Zeichen/releases (geprüft: v2.0.1 vom 17.11.2026,
-//   SHA-256 9be2e3212257bf011d34e4ffeaf1e8ea4691fd0d5953b5935cf1584efb22e7e5)
+//   Der Import verwendet release.zip aus Version 2.0.1. Die Bezugsquelle steht in THIRD-PARTY-NOTICES.md.
 //
 // Genommen werden die farbigen PNG-Fassungen mit 256 Pixeln (png/256). Für den Schwarzweiß-Druck rechnet die App sie
 // in Graustufen um; die Druckfassung des Projekts (weiß gefüllt mit farbiger Kontur) war darin zu blass. Die SVG-Fassungen setzen ihre Beschriftung in der Schrift Roboto Slab, die ein als Bild
@@ -13,6 +12,7 @@
 // Dateinamen werden zu ASCII-Kennungen, damit Pfade auf allen Systemen und in Git gleich bleiben; die Namen mit
 // Umlauten stehen in assets/zeichen/index.json.
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,10 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'zeich
 
 // ---------- ZIP lesen (zentrales Verzeichnis, Deflate oder gespeichert) ----------
 const buf = readFileSync(zipPath);
+const ARCHIVE_SHA256 = '9be2e3212257bf011d34e4ffeaf1e8ea4691fd0d5953b5935cf1584efb22e7e5';
+if (createHash('sha256').update(buf).digest('hex') !== ARCHIVE_SHA256) {
+  throw new Error('Die SHA-256-Prüfsumme des Zeichenarchivs stimmt nicht.');
+}
 let eocd = buf.length - 22; while (eocd >= 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
 if (eocd < 0) throw new Error('Kein ZIP-Archiv');
 const count = buf.readUInt16LE(eocd + 10); let p = buf.readUInt32LE(eocd + 16);
@@ -37,7 +41,7 @@ for (let i = 0; i < count; i++) {
 }
 function read(e) {
   const l = e.off, data = buf.subarray(l + 30 + buf.readUInt16LE(l + 26) + buf.readUInt16LE(l + 28), l + 30 + buf.readUInt16LE(l + 26) + buf.readUInt16LE(l + 28) + e.csize);
-  return e.method === 8 ? inflateRawSync(data) : Buffer.from(data);
+  return e.method === 8 ? inflateRawSync(data, { maxOutputLength: 1024 * 1024 }) : Buffer.from(data);
 }
 
 // ---------- Kennungen und Suchbegriffe ----------

@@ -8,12 +8,11 @@
 //   „50.7700, 6.0300“ bei Vaals), UTMREF (Standard Kölner Dom).
 // Läuft nur außerhalb der Sandbox von Claude Code, weil Electron Mach-Ports und lsof Prozessdaten braucht.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lookup } from 'node:dns/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PBF = process.env.REGION_PBF, ADRESSE = process.env.ADRESSE || 'Eckenerstraße 52 Aachen';
@@ -24,6 +23,9 @@ const PORT = 9335;
 // Läuft schon eine App auf dem Port (etwa von einem abgebrochenen Lauf), würde der Test sie statt der neuen prüfen
 if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`Port ${PORT} ist belegt; eine ältere Test-Instanz läuft noch. Bitte beenden.`); process.exit(2); }
 const userData = mkdtempSync(join(tmpdir(), 'absperr-test-'));
+// Der lokale Katalog genügt für den Dateiimport. Kein App-Test braucht einen Download.
+mkdirSync(join(userData, 'regionen'));
+writeFileSync(join(userData, 'regionen', 'geofabrik-index.json'), JSON.stringify({ features: [] }));
 // Planungsdatei außerhalb des Datenordners; ABSPERR_TEST_PLANFILE ersetzt in der Entwicklung die Dialoge
 const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-'));
 const PLANFILE = join(planDir, 'A.absperrplanung'), SECOND_PLAN = join(planDir, 'B.absperrplanung');
@@ -355,15 +357,13 @@ ok((await ev('window.absperr.regions()')).length === 0 &&
   !existsSync(join(userData, 'regionen', region.id.replace(/[^a-z0-9_-]/gi, '_'))),
   'Nach dem Löschen fehlt die Region im Bestand und auf der Platte.');
 
-// Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur Verbindungen zu Geofabrik
+// Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur lokale Verbindungen
 clearInterval(sampler); sample();
 const log = join(userData, 'netzsperre.log');
 ok(!existsSync(log) || !readFileSync(log, 'utf8').trim(), `Netzsperre musste nichts abfangen${existsSync(log) ? ': ' + readFileSync(log, 'utf8').trim().split('\n').slice(0, 3).join(' · ') : ''}`);
-// Erlaubt sind Geofabrik und dessen Spiegel bei der GWDG, auf den Geofabrik große Auszüge weiterleitet (ADR-0003)
-const geofabrik = new Set([...(await lookup('download.geofabrik.de', { all: true })), ...(await lookup('ftp.gwdg.de', { all: true }))].map((a) => a.address));
-const foreign = [...remotes].filter((ip) => !geofabrik.has(ip) && !/^(127\.|::1$|::ffff:127\.)/.test(ip));
-ok(foreign.length === 0, `Verbindungen der App: ${[...remotes].join(', ') || 'keine'}${foreign.length ? ' – fremd: ' + foreign.join(', ') : ''}`);
-ok(netLog().every((l) => l.includes('https://download.geofabrik.de/') || l.includes('https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/')), `netz.log: ${netLog().length} Anfragen, alle an download.geofabrik.de oder dessen Spiegel`);
+const foreign = [...remotes].filter((ip) => !/^(127\.|::1$|::ffff:127\.)/.test(ip));
+ok(foreign.length === 0, 'Der Dateiimport und die Planung verwenden nur lokale Verbindungen.');
+ok(netLog().length === 0, 'Beim Betrieb mit lokalen Regionsdaten bleibt das Netzprotokoll leer.');
 ok(errors.length === 0, `keine Skriptfehler in der Oberfläche${errors.length ? ': ' + errors.join(' | ') : ''}`);
 
 await Promise.race([send('Browser.close'), sleep(1000)]); // die Verbindung endet mit dem Schließen, eine Antwort kommt nicht immer
