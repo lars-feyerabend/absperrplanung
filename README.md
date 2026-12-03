@@ -111,7 +111,7 @@ Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Suppor
 
 Beim Laden eines Auszugs prüft die App die von Geofabrik angegebene MD5-Summe. Fehlt sie, endet der Vorgang mit einer Fehlermeldung. Für einen Auszug gelten 64 GiB und sechs Stunden, für eine tägliche Änderung 256 MiB komprimiert, 2 GiB entpackt und 30 Minuten. Eine Weiterleitung verlängert die Frist nicht. Die App berücksichtigt den freien Platz am Ziel und lässt beim Schreiben der Downloads 256 MiB frei. Der anschließende Paketbau braucht zusätzlichen Platz.
 
-Beim Lesen eines Pakets gelten entpackt 16 MiB je Zelle und 128 MiB je Zellabfrage, 128 MiB für die Übersicht und 256 MiB für den Suchindex einer Region.
+Beim Lesen eines Pakets gelten entpackt 16 MiB je Zelle und 128 MiB je Zellabfrage, 512 MiB für die Übersicht und 1 GiB für den Suchindex einer Region. Übersicht und Suchindex sind so bemessen, dass auch ganz Deutschland als eine Region hineinpasst; nachgemessen ist das nicht.
 
 In der Entwicklung bietet der Dialog „Regionen“ zusätzlich „Auszug aus Datei übernehmen“: Ein schon vorhandener Auszug (`…-latest.osm.pbf` mit der passenden `.poly`-Datei daneben) wird ohne Download übernommen. So muss Geofabrik nicht bei jedem Versuch neu liefern.
 
