@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import { appFile, ORIGIN } from '../electron/app-files.mjs';
 import { networkLog } from '../electron/network-log.mjs';
-import { readCell, readPackedText } from '../electron/region-package.mjs';
+import { PACKED_LIMIT, readCell, readPackedText } from '../electron/region-package.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'app-dateien-'));
 try {
@@ -44,6 +44,12 @@ try {
   assert.throws(() => readPackedText(packed, 3), { code: 'ERR_BUFFER_TOO_LARGE' });
   assert.equal((await readCell(packed, 4)).toString(), 'abcd');
   await assert.rejects(readCell(packed, 3), { code: 'ERR_BUFFER_TOO_LARGE' });
+  // Eine gepackte Datei, die mehr als 1 MiB über der Grenze liegt, wird gar nicht erst gelesen.
+  const oversized = join(root, 'gross.br');
+  writeFileSync(oversized, Buffer.alloc(2 * 1024 ** 2 + 1));
+  assert.throws(() => readPackedText(oversized, 1024 ** 2), /Größengrenze/);
+  await assert.rejects(readCell(oversized, 1024 ** 2), /Größengrenze/);
+  assert.ok(PACKED_LIMIT.search >= 1024 ** 3 && PACKED_LIMIT.overview >= 512 * 1024 ** 2, 'Suchindex und Übersicht brauchen Platz für große Regionen.');
   const result = spawnSync(process.execPath, ['tools/zeichen-import.mjs', packed], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /SHA-256-Prüfsumme des Zeichenarchivs/);
