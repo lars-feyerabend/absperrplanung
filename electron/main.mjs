@@ -4,15 +4,14 @@
 import { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, dialog, clipboard, nativeImage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { join, dirname, normalize, extname, sep, basename } from 'node:path';
+import { join, dirname, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, writeFile, stat } from 'node:fs/promises';
+import { appFile, ORIGIN } from './app-files.mjs';
 import { networkLog } from './network-log.mjs';
 import * as regions from './regions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..');
-const ORIGIN = 'app://absperrplanung';
-const SERVE = ['index.html', 'styles.css', 'src/', 'fonts/', 'assets/']; // nur diese Teile des Projekts liefert app:// aus
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json; charset=utf-8' };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
 const LICENSE_URL = 'https://www.openstreetmap.org/copyright'; // einzige Adresse, die der Browser des Systems öffnen darf
@@ -45,10 +44,8 @@ app.on('web-contents-created', (_, wc) => {
 });
 
 async function serve(req) {
-  const path = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
-  const file = normalize(join(ROOT, path));
-  if (!file.startsWith(ROOT + sep) || !SERVE.some((s) => path === s || (s.endsWith('/') && path.startsWith(s)))) return new Response('Nicht gefunden', { status: 404 });
   try {
+    const file = await appFile(ROOT, req.url);
     const body = await readFile(file);
     return new Response(body, { headers: { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Content-Security-Policy': CSP, 'Cache-Control': 'no-store' } });
   } catch { return new Response('Nicht gefunden', { status: 404 }); }
