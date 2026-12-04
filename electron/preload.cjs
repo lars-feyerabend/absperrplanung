@@ -5,10 +5,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('absperr', {
   info: () => ipcRenderer.invoke('app:info'),
   regions: () => ipcRenderer.invoke('regions:list'),
-  cells: (keys) => ipcRenderer.invoke('regions:cells', keys),
-  overview: () => ipcRenderer.invoke('regions:overview'),
+  cells: (keys, refs) => ipcRenderer.invoke('regions:cells', keys, refs),
+  overview: (refs) => ipcRenderer.invoke('regions:overview', refs),
   search: (q, near) => ipcRenderer.invoke('regions:search', q, near),
-  coverage: (lat, lon, r) => ipcRenderer.invoke('regions:coverage', lat, lon, r),
+  area: (lat, lon, refs) => ipcRenderer.invoke('regions:area', lat, lon, refs),
   catalog: () => ipcRenderer.invoke('regions:catalog'),
   size: (id) => ipcRenderer.invoke('regions:size', id),
   sizes: (ids) => ipcRenderer.invoke('regions:sizes', ids),

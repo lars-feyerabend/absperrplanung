@@ -7,6 +7,16 @@
 //   Straßen, Bahn, Gewässerlinien und Knoten auf 1e-7 Grad (wie OSM selbst, damit gemeinsame Knoten
 //   gemeinsam bleiben), Flächen und Gebäude auf 1e-6 Grad (etwa 10 cm) und ohne den wiederholten Schlusspunkt.
 export const FORMAT_VERSION = 2;
+export const CELL_KEY = /^-?\d+_-?\d+$/;
+export const CELL_DIGEST = /^[a-f0-9]{64}$/;
+export const GENERATION_ID = /^\d{16}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export const LEGACY_GENERATION_ID = /^legacy-[a-f0-9]{64}$/;
+
+export function validMapRef(ref) {
+  return typeof ref?.id === 'string' && ref.id.length > 0 && ref.id.length <= 200 &&
+    typeof ref.generation === 'string' &&
+    (GENERATION_ID.test(ref.generation) || LEGACY_GENERATION_ID.test(ref.generation));
+}
 
 const KEY = {
   highway: 'h', name: 'n', ref: 'r', bridge: 'b', tunnel: 't', service: 's', area: 'a', building: 'B', landuse: 'l',

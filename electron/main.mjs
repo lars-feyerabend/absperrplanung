@@ -147,9 +147,9 @@ const progressTo = (e) => (p) => { if (!e.sender.isDestroyed()) e.sender.send('r
 // Nach jeder Änderung am Bestand erfahren alle Fenster davon, auch wenn der Auftrag nicht aus dem Dialog kam
 const changed = async (job) => { try { return await job; } finally { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('regions:changed'); } };
 
-app.whenReady().then(() => {
+function startApp() {
   blocked = networkLog(join(app.getPath('userData'), 'netzsperre.log'));
-  regions.initNetwork();
+  regions.initRegions();
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_, __, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
@@ -162,10 +162,15 @@ app.whenReady().then(() => {
   protocol.handle('app', serve);
 
   ipcMain.handle('regions:list', () => regions.list());
-  ipcMain.handle('regions:cells', (_, keys) => regions.cells(Array.isArray(keys) ? keys.slice(0, 64) : []));
-  ipcMain.handle('regions:overview', () => regions.overview());
+  ipcMain.handle('regions:cells', (_, keys, refs) => regions.cells(Array.isArray(keys) ? keys.slice(0, 64) : [], refs));
+  ipcMain.handle('regions:overview', (_, refs) => regions.overview(refs));
   ipcMain.handle('regions:search', (_, q, near) => regions.search(String(q || ''), near || null));
-  ipcMain.handle('regions:coverage', (_, lat, lon, r) => regions.coverage(+lat, +lon, +r));
+  ipcMain.handle('regions:area', (_, lat, lon, refs) => {
+    if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
+      throw new Error('Der Mittelpunkt ist ungültig.');
+    }
+    return regions.area(lat, lon, refs);
+  });
   ipcMain.handle('regions:catalog', () => regions.catalog());
   ipcMain.handle('regions:size', (_, id) => regions.size(String(id)));
   ipcMain.handle('regions:sizes', (_, ids) => regions.sizes(Array.isArray(ids) ? ids.slice(0, 120).map(String) : []));
@@ -197,5 +202,16 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin' && DEV) { const img = nativeImage.createFromPath(ICON); if (!img.isEmpty()) app.dock.setIcon(img); }
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
-});
+}
+
+// Nur eine Instanz je Datenordner darf Kartenstände veröffentlichen oder Baustellen wegräumen.
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) { createWindow(); return; }
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(startApp);
+} else app.quit();
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

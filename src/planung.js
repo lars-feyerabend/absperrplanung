@@ -3,7 +3,9 @@
 // Die Planung kommt nie in den Browser-Speicher (ADR-0006); sie lebt im Speicher oder in einer Datei,
 // die der Nutzer selbst wählt.
 
-export const FORMAT = 1;
+import { validMapRef } from './regionformat.js';
+
+export const FORMAT = 2;
 // Vorläufig bis zur fachlichen Erprobung. Das Druckbudget gilt auch mit Handkarten.
 export const PLAN_LIMITS = Object.freeze({
   posts: 128, peoplePerPost: 20, nameFieldsPerList: 1024, marks: 256,
@@ -32,8 +34,8 @@ export function createHistory(limit = 200) {
 }
 
 /** Planung und Einstellungen als Text für eine Datei. */
-export function serialize(plan, settings, daten = []) {
-  return JSON.stringify({ app: APP, format: FORMAT, saved: new Date().toISOString(), ...plan, settings, daten }, null, 1);
+export function serialize(plan, settings, daten = [], map) {
+  return JSON.stringify({ app: APP, format: map === undefined ? 1 : FORMAT, saved: new Date().toISOString(), ...plan, settings, daten, map }, null, 1);
 }
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -108,6 +110,14 @@ function readPosts(raw) {
 }
 
 /** Liest eine gespeicherte Planung. Wirft einen Fehler mit verständlicher Meldung, wenn die Datei nicht passt. */
+function readMap(raw) {
+  const refs = list(raw, PLAN_LIMITS.regions, 'Kartengenerationen');
+  if (!refs.length || !refs.every(validMapRef) || new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+    throw new Error('Die Planung enthält ungültige Kartengenerationen.');
+  }
+  return refs.map(({ id, generation }) => ({ id, generation }));
+}
+
 export function parse(text) {
   let j;
   try { j = JSON.parse(text); } catch { throw new Error('Die Datei ist keine Planung der Absperrplanung.'); }
@@ -124,7 +134,7 @@ export function parse(text) {
   };
   return { plan, settings: readSettings(j.settings), daten: list(j.daten, PLAN_LIMITS.regions, 'Kartenstände').map((d) => ({
     region: String(d?.region || '').slice(0, 200), stand: typeof d?.stand === 'string' ? d.stand.slice(0, 80) : null,
-  })) };
+  })), map: j.format >= FORMAT || j.map !== undefined ? readMap(j.map) : undefined };
 }
 
 // Markierungen aus einer Datei: nur bekannte Arten mit genug Punkten und erlaubten Werten. Eine geteilte Datei ist

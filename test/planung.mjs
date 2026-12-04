@@ -17,6 +17,17 @@ let fail = 0;
 const ok = (cond, msg) => { if (!cond) { fail++; console.log('FEHLER: ' + msg); } };
 const OPTS = { tol: 25, merge: 5, minPer: 2, bt: false };
 
+// Das Dateiformat erhält die Reihenfolge der Kartenstände. Frühere Dateien bleiben lesbar.
+{
+  const first = { id: 'aachen', generation: '0000000000000001-38ec6ddd-d014-44bf-bb7f-ab3abc99e888' };
+  const second = { id: 'koeln-regbez', generation: 'legacy-' + 'a'.repeat(64) };
+  assert.deepEqual(parse(serialize(emptyPlan(), OPTS, [], [first, second])).map, [first, second]);
+  assert.equal(parse(serialize(emptyPlan(), OPTS)).map, undefined);
+  for (const refs of [[], [first, first], [{ ...first, generation: '../paket' }], [{ ...second, id: '' }]]) {
+    assert.throws(() => parse(serialize(emptyPlan(), OPTS, [], refs)), /Kartengenerationen/);
+  }
+}
+
 // Rückgängig und Wiederholen
 {
   const h = createHistory(), a = emptyPlan(); a.radius = 300;

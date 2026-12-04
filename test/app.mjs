@@ -8,11 +8,13 @@
 //   „50.7700, 6.0300“ bei Vaals), UTMREF (Standard Kölner Dom).
 // Läuft nur außerhalb der Sandbox von Claude Code, weil Electron Mach-Ports und lsof Prozessdaten braucht.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cellsAround } from '../src/region.js';
+import { regionFolderName } from '../electron/region-operations.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PBF = process.env.REGION_PBF, ADRESSE = process.env.ADRESSE || 'Eckenerstraße 52 Aachen';
@@ -205,6 +207,8 @@ ok(gridOn && await ev(`document.getElementById('m-grid').getAttribute('aria-chec
 await ev(`(document.getElementById('savebtn').click(), 1)`); await until(`document.getElementById('flash').textContent.includes('Gespeichert')`);
 const file = existsSync(PLANFILE) ? JSON.parse(readFileSync(PLANFILE, 'utf8')) : null;
 ok(file && file.app === 'absperrplanung' && file.posts.length === nPosts && file.marks.length === 2, `Planung gespeichert: ${file ? `${file.posts.length} Posten, ${file.marks.length} Markierungen` : 'keine Datei'}`);
+ok(file?.format === 2 && file.map.some(({ id, generation }) => id === region.id && generation === region.generation),
+  'Die Planungsdatei enthält die Kennung der verwendeten Kartengeneration.');
 await ev(`(document.querySelectorAll('#marks li')[0].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(200);
 ok((await ev('document.title')).startsWith('•'), `Ungespeicherte Änderung im Fenstertitel: ${await ev('document.title')}`);
 const invalid = 'Diese Datei enthält keine Planung.';
@@ -351,11 +355,43 @@ ok(await until(`document.getElementById('ph-wahl').classList.contains('on')`)
   && await ev(`+document.getElementById('merge').value`) === beforeImport.merge
   && JSON.stringify((await defaults()).cats) === JSON.stringify(beforeImport.cats), 'Ein neuer Mittelpunkt verwendet wieder die persönlichen Berechnungseinstellungen.');
 
+const pinned = { ...file, center: { ...file.center, label: 'Gespeicherter Kartenstand' } };
+writeFileSync(SECOND_PLAN, JSON.stringify(pinned));
+await openFile();
+const atPinned = `document.getElementById('clabel').textContent === 'Gespeicherter Kartenstand'`;
+if (!await until(atPinned)) throw new Error('Die Planung für den Kartenwechsel fehlt.');
+const source = await ev(`document.getElementById('datasrc').textContent`);
+const replacement = join(planDir, region.id + '.osm.pbf');
+copyFileSync(join(ROOT, 'test', 'fixtures', 'aachen.osm.pbf'), replacement);
+copyFileSync(join(ROOT, 'test', 'fixtures', 'aachen.poly'), join(planDir, region.id + '.poly'));
+const newer = await ev(`await window.absperr.importFile(${JSON.stringify(replacement)})`);
+ok(newer.generation !== region.generation && await ev(atPinned)
+  && await ev(`document.getElementById('datasrc').textContent`) === source
+  && (await sumText()).includes('alle Zugänge gesperrt'), 'Ein neuer Kartenstand ändert die offene Planung und ihren Dichtheitsnachweis nicht.');
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...pinned, center: { ...pinned.center, label: 'Frühere Generation' } }));
+await openFile();
+ok(await until(`document.getElementById('clabel').textContent === 'Frühere Generation'`)
+  && await ev(`document.getElementById('datasrc').textContent`) === source, 'Die Datei öffnet mit der gespeicherten Generation.');
+
+const pkg = join(userData, 'regionen', regionFolderName(region.id), 'generationen', region.generation, 'paket');
+const manifest = JSON.parse(readFileSync(join(pkg, 'meta.json'), 'utf8')).cellDirectory;
+const expectedCell = cellsAround(file.center.lat, file.center.lon).find((key) => manifest[key]);
+if (!expectedCell) throw new Error('In der Testregion fehlt eine erwartete Zellkennung.');
+rmSync(join(pkg, 'cells', expectedCell + '.br'));
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...pinned, center: { ...pinned.center, label: 'Fehlende Kartenzelle' } }));
+await openFile();
+ok(await until(`document.getElementById('clabel').textContent === 'Fehlende Kartenzelle'`)
+  && (await sumText()).includes('Dichtheit nicht prüfbar')
+  && await ev(`document.getElementById('hintline').textContent.includes('erwartete Kartenzelle')`), 'Eine erwartete fehlende Zelle erscheint als Prüfbedarf.');
+
 // Der Test löscht nur die Region im eigenen temporären Datenordner.
 ok(await ev(`window.absperr.remove(${JSON.stringify(region.id)})`), 'Installierte Region über die App gelöscht.');
 ok((await ev('window.absperr.regions()')).length === 0 &&
   !existsSync(join(userData, 'regionen', region.id.replace(/[^a-z0-9_-]/gi, '_'))),
   'Nach dem Löschen fehlt die Region im Bestand und auf der Platte.');
+await openFile();
+ok(await until(`!document.getElementById('pendingfile').hidden`) && await ev(`document.getElementById('pendingfile').textContent.includes('gespeicherten Kartenstand')`),
+  'Nach dem Löschen wartet die Datei auf ihren ursprünglichen Kartenstand.');
 
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur lokale Verbindungen
 clearInterval(sampler); sample();

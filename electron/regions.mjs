@@ -4,13 +4,17 @@
 import { app, utilityProcess } from 'electron';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, copyFileSync } from 'node:fs';
+import * as fs from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync, copyFileSync } from 'node:fs';
 import { get } from 'node:https';
-import { readCell, readPackedText, PACKED_LIMIT } from './region-package.mjs';
+import { cellDirectory, cellPath, readRegionCells, readPackedText, PACKED_LIMIT } from './region-package.mjs';
+import { activeGeneration, activeGenerations, discardUnfinishedGenerations, findGeneration, publishGeneration } from './region-generations.mjs';
 import { createRegionTransfer, GEOFABRIK_HOST, LIMIT, verifyPbf } from './region-transfer.mjs';
 import { networkLog } from './network-log.mjs';
 import { prepareIndex, search as searchIndex } from '../src/search.js';
-import { parsePoly, coverage as coverageOf, inPoly } from '../src/coverage.js';
+import { parsePoly, coverage as coverageOf, completeCoverage, inPoly } from '../src/coverage.js';
+import { cellsAround, R_WAYS, R_MARGIN } from '../src/region.js';
+import { PLAN_LIMITS } from '../src/planung.js';
 import { readJSON, readReplicationState, regionFolderName, removeInstalledRegion, resolveOsmiumPath, validSequence } from './region-operations.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -22,7 +26,8 @@ const dirOf = (id) => join(root(), regionFolderName(id));
 
 // ---------- Netz: nur Geofabrik und, als Ziel einer Weiterleitung, dessen Spiegel ----------
 let transfer;
-export function initNetwork() {
+export function initRegions() {
+  discardUnfinishedGenerations(root());
   transfer = createRegionTransfer({
     get, userAgent: `Absperrplanung/${app.getVersion()} (Electron)`,
     log: networkLog(join(app.getPath('userData'), 'netz.log')),
@@ -37,7 +42,11 @@ function work(msg, onProgress) {
     worker.on('message', (m) => { const p = pending.get(m.id); if (!p) return; if (m.progress) p.onProgress?.(m.progress); else { pending.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.result); } });
     worker.on('exit', () => { for (const p of pending.values()) p.reject(new Error('Hintergrundprozess beendet')); pending.clear(); worker = null; });
   }
-  return new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, ...msg }); });
+  return new Promise((resolve, reject) => {
+    const id = ++seq; pending.set(id, { resolve, reject, onProgress });
+    try { worker.postMessage({ id, ...msg }); }
+    catch (e) { pending.delete(id); reject(e); }
+  });
 }
 function osmiumPath() {
   return resolveOsmiumPath({
@@ -48,59 +57,82 @@ function osmiumPath() {
 
 // ---------- Bestand ----------
 const cache = { polys: new Map(), search: new Map(), overview: new Map(), index: null };
-export function list() {
-  return readdirSync(root(), { withFileTypes: true }).filter((d) => d.isDirectory())
-    .map((d) => readJSON(join(root(), d.name, 'region.json'))).filter((r) => r && existsSync(join(dirOf(r.id), 'paket', 'meta.json')));
-}
-function forget(id) { cache.polys.delete(id); cache.search.delete(id); cache.overview.delete(id); }
-function poly(id) {
-  if (!cache.polys.has(id)) { const f = join(dirOf(id), 'region.poly'); cache.polys.set(id, existsSync(f) ? parsePoly(readFileSync(f, 'utf8')) : null); }
-  return cache.polys.get(id);
+export function list() { return activeGenerations(root()).map(({ region }) => region); }
+
+function forget() { cache.polys.clear(); cache.search.clear(); cache.overview.clear(); }
+
+function outline({ dir }) {
+  if (!cache.polys.has(dir)) {
+    const file = join(dir, 'region.poly');
+    const rings = existsSync(file) ? parsePoly(readFileSync(file, 'utf8')) : [];
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const { pts } of rings) for (const [x, y] of pts) {
+      box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y);
+      box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+    }
+    cache.polys.set(dir, { rings, box });
+  }
+  return cache.polys.get(dir);
 }
 
-/** Zelltexte aller installierten Regionen: [{ id, texts: { schlüssel: text } }] */
-export async function cells(keys) {
-  const out = [];
-  let remaining = PACKED_LIMIT.cellBatch;
-  const uniqueKeys = new Set(keys);
-  for (const r of list()) {
-    const texts = {};
-    for (const k of uniqueKeys) {
-      if (!/^-?\d+_-?\d+$/.test(k)) continue;
-      const f = join(dirOf(r.id), 'paket', 'cells', k + '.br');
-      if (existsSync(f)) {
-        const data = await readCell(f, Math.min(remaining, PACKED_LIMIT.cell));
-        remaining -= data.length;
-        texts[k] = data.toString('utf8');
-      }
-    }
-    if (Object.keys(texts).length) out.push({ id: r.id, texts });
-  }
-  return out;
+function entries(refs) {
+  if (refs === undefined) return activeGenerations(root());
+  if (!Array.isArray(refs) || !refs.length || refs.length > PLAN_LIMITS.regions) return null;
+  const result = refs.map((ref) => findGeneration(root(), ref));
+  return result.every(Boolean) && new Set(result.map(({ region }) => region.id)).size === result.length ? result : null;
 }
-export function overview() {
-  return list().map((r) => {
-    if (!cache.overview.has(r.id)) cache.overview.set(r.id, JSON.parse(readPackedText(join(dirOf(r.id), 'paket', 'overview.json.br'), PACKED_LIMIT.overview)));
-    const p = poly(r.id);
-    return { id: r.id, name: r.name, ov: cache.overview.get(r.id), outline: p ? p.filter((x) => !x.hole).map((x) => x.pts) : [] };
+
+function readDirectory({ dir, region, meta }) {
+  const packageDir = join(dir, 'paket');
+  try { return { region, packageDir, directory: cellDirectory({ meta, region }) }; }
+  catch { return { region, packageDir, directory: {}, issue: 'Das Zellverzeichnis der Region „' + region.name + '“ ist nicht lesbar.' }; }
+}
+
+export async function cells(keys, refs) {
+  const snapshot = entries(refs);
+  if (!snapshot) return { packs: [], issue: 'Ein Kartenstand dieser Planung fehlt.' };
+  const maps = snapshot.map(readDirectory), result = await readRegionCells(maps, keys);
+  return { ...result, issue: maps.find((entry) => entry.issue)?.issue || result.issue };
+}
+
+export function overview(refs) {
+  return (entries(refs) || []).map((entry) => {
+    const { dir, region } = entry;
+    if (!cache.overview.has(dir)) cache.overview.set(dir, JSON.parse(readPackedText(join(dir, 'paket', 'overview.json.br'), PACKED_LIMIT.overview)));
+    return { ov: cache.overview.get(dir), outline: outline(entry).rings.filter((x) => !x.hole).map((x) => x.pts) };
   });
 }
 export function search(q, near) {
-  const ixs = list().map((r) => {
-    if (!cache.search.has(r.id)) cache.search.set(r.id, prepareIndex(JSON.parse(readPackedText(join(dirOf(r.id), 'paket', 'search.json.br'), PACKED_LIMIT.search))));
-    return cache.search.get(r.id);
+  const ixs = activeGenerations(root()).map(({ dir }) => {
+    if (!cache.search.has(dir)) cache.search.set(dir, prepareIndex(JSON.parse(readPackedText(join(dir, 'paket', 'search.json.br'), PACKED_LIMIT.search))));
+    return cache.search.get(dir);
   });
   return searchIndex(ixs, q, { near });
 }
 
-/** Liegt der Umkreis ganz in den installierten Regionen? Sonst, wenn möglich, die fehlende Region. */
-export async function coverage(lat, lon, r) {
-  const polys = list().map((x) => poly(x.id)).filter(Boolean);
-  const res = coverageOf(polys, lat, lon, r);
-  if (res.covered) return { covered: true };
-  let missing = null;
-  try { missing = await smallestRegionFor(res.outside); } catch { /* Verzeichnis nicht auf der Platte: dann ohne Vorschlag */ }
-  return { covered: false, missing };
+/** Abdeckung und Zellen stammen aus derselben Auswahl, auch wenn während des Lesens ein Update fertig wird. */
+export async function area(lat, lon, refs) {
+  const snapshot = entries(refs);
+  if (!snapshot) return { unavailable: true };
+  const r = R_WAYS + R_MARGIN;
+  const dy = r / 111320, dx = dy / Math.cos(lat * Math.PI / 180);
+  const keys = cellsAround(lat, lon);
+  if (!keys) return { outside: true, missing: null };
+  const maps = snapshot.map((entry) => ({ ...readDirectory(entry), ...outline(entry) })).filter(({ packageDir, directory, box }) =>
+    refs !== undefined || (box[0] <= lon + dx && box[2] >= lon - dx && box[1] <= lat + dy && box[3] >= lat - dy) ||
+    keys.some((key) => directory ? directory[key] : existsSync(cellPath(packageDir, key))));
+  const polys = maps.map(({ rings }) => rings).filter((rings) => rings.length);
+  const cov = maps.some(({ directory }) => directory) ? completeCoverage(polys, lat, lon, r) : coverageOf(polys, lat, lon, R_WAYS);
+  if (!cov.covered && !cov.interior) {
+    let missing = null;
+    try { missing = await smallestRegionFor(cov.outside); } catch { /* Verzeichnis nicht auf der Platte: dann ohne Vorschlag */ }
+    return { outside: true, missing };
+  }
+  if (maps.length > PLAN_LIMITS.regions) throw new Error('Zu viele Regionen decken den Umkreis ab.');
+  const result = await readRegionCells(maps, keys);
+  const issue = maps.find((entry) => entry.issue)?.issue || result.issue ||
+    (cov.interior ? 'Im Umkreis liegt eine Lücke zwischen oder innerhalb der Regionsumrisse.' : '');
+  return { packs: result.packs, regions: maps.map(({ region }) => region), issue };
 }
 
 // ---------- Verzeichnis von Geofabrik ----------
@@ -159,15 +191,9 @@ export async function sizes(ids) {
 let busy = null;
 const once = async (fn) => { if (busy) throw new Error('Es läuft schon ein Vorgang: ' + busy); try { return await fn(); } finally { busy = null; } };
 
-async function buildInto(id, name, pbf, osmium, onProgress) {
-  const d = dirOf(id), tmp = join(d, 'paket.neu');
-  const meta = await work({ cmd: 'build', pbf, out: tmp, osmium, name }, onProgress);
-  rmSync(join(d, 'paket.alt'), { recursive: true, force: true });
-  if (existsSync(join(d, 'paket'))) renameSync(join(d, 'paket'), join(d, 'paket.alt'));
-  renameSync(tmp, join(d, 'paket'));
-  rmSync(join(d, 'paket.alt'), { recursive: true, force: true });
-  forget(id);
-  return meta;
+async function buildInto(id, prepare) {
+  try { return await publishGeneration(root(), id, prepare); }
+  finally { forget(); }
 }
 
 /** Lädt eine Region von Geofabrik und baut ihr Paket. */
@@ -177,18 +203,13 @@ export function install(id, onProgress) {
     const osmium = osmiumPath();
     const p = (await catalogFull()).find((f) => f.properties.id === id)?.properties;
     if (!p) throw new Error('Unbekannte Region ' + id);
-    const d = dirOf(id); mkdirSync(d, { recursive: true });
-    const tmp = join(d, 'auszug.neu.osm.pbf');
-    try {
-      const md5 = await transfer.file(p.urls.pbf, tmp, LIMIT.pbf, { onProgress, checksum: true });
+    return buildInto(id, async (dir) => {
+      const md5 = await transfer.file(p.urls.pbf, join(dir, 'auszug.osm.pbf'), LIMIT.pbf, { onProgress, checksum: true });
       verifyPbf(md5, await transfer.text(p.urls.pbf + '.md5', LIMIT.checksum));
-      await transfer.file(p.urls.poly, join(d, 'region.poly'), LIMIT.polygon);
-      renameSync(tmp, join(d, 'auszug.osm.pbf'));
-    } finally { rmSync(tmp, { force: true }); }
-    const meta = await buildInto(id, p.name, join(d, 'auszug.osm.pbf'), osmium, onProgress);
-    const region = { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
-    writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
-    return region;
+      await transfer.file(p.urls.poly, join(dir, 'region.poly'), LIMIT.polygon);
+      const source = await work({ cmd: 'build', dir, osmium, name: p.name }, onProgress);
+      return { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: source.sequence, timestamp: source.timestamp, installed: new Date().toISOString() };
+    });
   });
 }
 
@@ -196,38 +217,40 @@ export function install(id, onProgress) {
 export function update(id, onProgress) {
   return once(async () => {
     busy = 'Region aktualisieren';
-    const d = dirOf(id), region = readJSON(join(d, 'region.json'));
-    if (!region?.updates || !validSequence(region.sequence)) throw new Error('Für diese Region ist keine Aktualisierung möglich; bitte neu laden.');
+    const previous = activeGeneration(dirOf(id)), region = previous?.region;
+    if (region?.id !== id || !region.updates || !validSequence(region.sequence)) throw new Error('Für diese Region ist keine Aktualisierung möglich; bitte neu laden.');
     const state = await transfer.text(region.updates + '/state.txt', LIMIT.state);
     const { sequence: remote, timestamp: stamp, upToDate } = readReplicationState(region.sequence, state);
     if (upToDate) return { ...region, upToDate: true };
     if (remote - region.sequence > MAX_DIFFS) throw new Error(`Der Stand ist ${remote - region.sequence} Tage alt. Bitte die Region neu laden.`);
     const osmium = osmiumPath();
-    const files = [];
-    try {
+    return buildInto(id, async (dir) => {
+      const files = [];
+      copyFileSync(join(previous.dir, 'region.poly'), join(dir, 'region.poly'));
       for (let s = region.sequence + 1; s <= remote; s++) {
-        const p = String(s).padStart(9, '0'), f = join(d, `aenderung-${s}.osc`);
+        const p = String(s).padStart(9, '0'), file = join(dir, `aenderung-${s}.osc`);
         onProgress?.({ phase: 'herunterladen', done: s - region.sequence - 1, total: remote - region.sequence, unit: 'Dateien' });
-        await transfer.file(`${region.updates}/${p.slice(0, 3)}/${p.slice(3, 6)}/${p.slice(6)}.osc.gz`, f, LIMIT.diff, { expandedMax: LIMIT.expandedDiff });
-        files.push(f);
+        await transfer.file(`${region.updates}/${p.slice(0, 3)}/${p.slice(3, 6)}/${p.slice(6)}.osc.gz`, file, LIMIT.diff, { expandedMax: LIMIT.expandedDiff });
+        files.push(file);
       }
-      const neu = join(d, 'auszug.neu.osm.pbf');
-      await work({ cmd: 'apply', osmium, pbf: join(d, 'auszug.osm.pbf'), changes: files, out: neu }, onProgress);
-      await buildInto(id, region.name, neu, osmium, onProgress);
-      renameSync(neu, join(d, 'auszug.osm.pbf'));
-    } finally {
-      for (const f of files) rmSync(f, { force: true });
-    }
-    const next = { ...region, sequence: remote, timestamp: stamp || region.timestamp, updated: new Date().toISOString() };
-    writeFileSync(join(d, 'region.json'), JSON.stringify(next, null, 2));
-    return next;
+      const timestamp = stamp || region.timestamp;
+      await work({ cmd: 'apply', osmium, pbf: join(previous.dir, 'auszug.osm.pbf'), changes: files,
+        out: join(dir, 'auszug.osm.pbf'), headers: { sequence_number: remote, timestamp, base_url: region.updates } }, onProgress);
+      for (const file of files) rmSync(file);
+      const source = await work({ cmd: 'build', dir, osmium, name: region.name }, onProgress);
+      if (source.sequence !== remote || (timestamp && source.timestamp !== timestamp)) {
+        throw new Error('Der gebaute Auszug passt nicht zum gemeldeten Kartenstand.');
+      }
+      return { id, name: region.name, parent: region.parent, updates: region.updates, installed: region.installed,
+        sequence: remote, timestamp, updated: new Date().toISOString() };
+    });
   });
 }
 
 export function remove(id) {
   if (busy) throw new Error('Es läuft gerade ein Vorgang: ' + busy);
-  removeInstalledRegion(root(), id);
-  forget(id);
+  removeInstalledRegion(root(), id, fs, (dir, disk) => activeGeneration(dir, disk)?.region);
+  forget();
   return true;
 }
 
@@ -236,15 +259,15 @@ export function importFile(pbf, onProgress, { updates = null } = {}) {
   return once(async () => {
     busy = 'Auszug übernehmen';
     const osmium = osmiumPath();
-    const id = basename(pbf).replace(/-latest\.osm\.pbf$|\.osm\.pbf$/, ''), d = dirOf(id); mkdirSync(d, { recursive: true });
+    const id = basename(pbf).replace(/-latest\.osm\.pbf$|\.osm\.pbf$/, '');
     const polyFile = pbf.replace(/-latest\.osm\.pbf$|\.osm\.pbf$/, '.poly');
-    if (!existsSync(polyFile)) throw new Error('Umriss fehlt: ' + polyFile);
-    copyFileSync(polyFile, join(d, 'region.poly'));
-    copyFileSync(pbf, join(d, 'auszug.osm.pbf'));
-    let name = id; try { name = (await catalogFull()).find((f) => f.properties.id === id)?.properties.name || id; } catch { /* offline: Kennung als Name */ }
-    const meta = await buildInto(id, name, join(d, 'auszug.osm.pbf'), osmium, onProgress);
-    const region = { id, name, updates: updates || meta.source.base_url || null, sequence: meta.source.sequence, timestamp: meta.source.timestamp, installed: new Date().toISOString() };
-    writeFileSync(join(d, 'region.json'), JSON.stringify(region, null, 2));
-    return region;
+    if (!existsSync(polyFile) || polyFile === pbf) throw new Error('Umriss fehlt: ' + polyFile);
+    let name = id; try { name = (await catalogFull({ online: false })).find((f) => f.properties.id === id)?.properties.name || id; } catch { /* offline: Kennung als Name */ }
+    return buildInto(id, async (dir) => {
+      copyFileSync(polyFile, join(dir, 'region.poly'));
+      copyFileSync(pbf, join(dir, 'auszug.osm.pbf'));
+      const source = await work({ cmd: 'build', dir, osmium, name }, onProgress);
+      return { id, name, updates: updates || source.base_url || null, sequence: source.sequence, timestamp: source.timestamp, installed: new Date().toISOString() };
+    });
   });
 }

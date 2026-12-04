@@ -12,7 +12,7 @@ export const DE = {
   Austria: 'Österreich', Switzerland: 'Schweiz', Poland: 'Polen', 'Czech Republic': 'Tschechien', Denmark: 'Dänemark', Italy: 'Italien',
   Spain: 'Spanien', 'United Kingdom': 'Vereinigtes Königreich', Sweden: 'Schweden', Norway: 'Norwegen', Finland: 'Finnland', Hungary: 'Ungarn',
 };
-const PHASE = { herunterladen: 'Lade herunter', filtern: 'Filtere die Kartendaten', aufbereiten: 'Bereite die Kartendaten auf', packen: 'Packe das Regionspaket', einspielen: 'Spiele die Änderungen ein' };
+const PHASE = { herunterladen: 'Lade herunter', filtern: 'Filtere die Kartendaten', aufbereiten: 'Bereite die Kartendaten auf', packen: 'Packe das Regionspaket', einspielen: 'Spiele die Änderungen ein', prüfen: 'Prüfe die Kartengeneration' };
 const ICON = {
   full: '<svg viewBox="0 0 24 24" aria-label="geladen"><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M8 12.5l3 3 5-6" stroke="#fff" stroke-width="2.2"/></svg>',
   partial: '<svg viewBox="0 0 24 24" aria-label="teilweise geladen"><circle cx="12" cy="12" r="8.2" stroke-width="1.8"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/></svg>',
@@ -145,7 +145,7 @@ export function initRegions({ api, onChange }) {
     const id = path[path.length - 1], c = byId.get(id), r = regions.find((x) => x.id === id);
     if (a.dataset.a === 'install') run('Das Laden', async () => { const x = await api.install(id); return `${x.name} ist geladen, Datenstand ${when(x.timestamp)}.`; });
     if (a.dataset.a === 'update') run('Das Aktualisieren', async () => { const x = await api.update(id); return x.upToDate ? `${c.name} ist auf dem neuesten Stand.` : `${c.name} ist aktualisiert, Datenstand ${when(x.timestamp)}.`; });
-    if (a.dataset.a === 'remove' && r && confirm(`„${r.name}“ von diesem Rechner löschen? Zum Planen dort müsste die Region neu geladen werden.`)) run('Das Löschen', async () => { await api.remove(id); return `${r.name} ist gelöscht.`; });
+    if (a.dataset.a === 'remove' && r && confirm(`„${r.name}“ mit allen Kartenständen von diesem Rechner löschen? Gespeicherte Planungen können auf diese Kartenstände angewiesen sein.`)) run('Das Löschen', async () => { await api.remove(id); return `${r.name} ist gelöscht.`; });
   });
   $('regupdall').onclick = () => run('Das Aktualisieren', async () => {
     const done = [];

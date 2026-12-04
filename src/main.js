@@ -8,7 +8,7 @@ import { renderMap, paletteFromCSS, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
-import { loadAreaFromRegions, cellsAround, cellsInBox, buildCell, mergeCells, R_WAYS } from './region.js';
+import { loadAreaFromRegions, cellsInBox, buildCell, mergeCells, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
 import { initOptions } from './ui/optionen.js';
 import { showPhase, renderPostList, renderHints, fmt, esc, kraefte, TRASH } from './ui/seite.js';
@@ -68,8 +68,8 @@ function setPhase(next, preparedSeal) {
 function checkSeal() {
   Object.assign(st, planSeal(ui === 'planen' ? st.net : null, pl.posts, pl.radius, S.tol, S.bt));
 }
-function planSeal(net, posts, radius, tol, bt) {
-  const result = net ? seal(net, posts, radius, tol, { bt }) : null;
+function planSeal(net, posts, radius, tol, bt, issue = st.mapIssue) {
+  const result = net ? (issue ? { unchecked: true, reason: issue } : seal(net, posts, radius, tol, { bt })) : null;
   // Bei einer Lücke erreicht die Flutung von innen die halbe Karte. Blau bleibt auf die Linie begrenzt.
   const line = posts.reduce((d, p) => Math.max(d, Math.hypot(p.x, p.y)), radius + tol) + 20;
   return { seal: result, sealGeo: result && !result.unchecked ? { inside: segCoords(net, result.inside, line), leak: segCoords(net, result.leak, Infinity) } : null };
@@ -102,8 +102,8 @@ function status(msg, err) { const el = $('status'); el.textContent = msg || ''; 
 // ---------- Laden aus den Regionspaketen ----------
 const dateOf = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : 'unbekannt');
 function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : 'Noch keine Kartendaten'; }
-function regionNames(ids) {
-  return regionsUI.regions().filter((r) => ids.includes(r.id)).map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
+function regionNames(regions) {
+  return regions.map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
 }
 function nearestAddress(data, max = 60) {
   let best = null, bd = max;
@@ -127,31 +127,40 @@ function newCenter(lat, lon, label, sub, o) {
   resetPlan(); hist.clear(); searching = false; $('q').blur(); finishCandidate(); fileName = null; API?.newPlan(); updateTitle();
   setCenter(lat, lon, label, sub, o);
 }
-async function loadCenterArea(lat, lon) {
-  const packs = await API.cells(cellsAround(lat, lon));
-  const regionsUsed = packs.map((p) => p.id), names = regionNames(regionsUsed);
-  const data = await loadAreaFromRegions(lat, lon, packs.map((p) => async (k) => p.texts[k] || null), { regions: names });
+async function loadCenterArea(lat, lon, refs) {
+  const { outside, missing, unavailable, issue, packs, regions } = await API.area(lat, lon, refs);
+  if (outside || unavailable) return { outside, missing, unavailable };
+  const mapRefs = regions.map(({ id, generation }) => ({ id, generation }));
+  const data = await loadAreaFromRegions(lat, lon, packs.map((p) => async (k) => p.texts[k] || null), { regions: regionNames(regions) });
   const net = buildNetwork(data);
-  return { data, net, describe: makeDescriber(data, net), regionsUsed };
+  const ovRaw = await readOverview(mapRefs);
+  return { data, net, describe: makeDescriber(data, net), mapRefs, mapIssue: issue, mapRegions: regions, ovRaw,
+    details: cellContext(mapRefs, data.proj) };
 }
 /** Setzt den Mittelpunkt und lädt die Kartendaten darum aus den Regionspaketen. */
 async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
   const seq = ++st.loadSeq;
   center = { lat, lon, label, sub: sub || '' };
-  st.proj = projection(lat, lon); projectOverview();
-  Object.assign(st, { data: null, net: null, describe: null, preview: [], cuts: 0, curve: null, best: null, sel: -1, loading: true, seal: null });
+  st.proj = projection(lat, lon); st.ovRaw = latestOverview; projectOverview();
+  Object.assign(st, { data: null, net: null, mapRefs: null, mapIssue: '', details: null, describe: null,
+    preview: [], cuts: 0, curve: null, best: null, sel: -1, loading: true, seal: null });
   $('clabel').textContent = label; $('csub').textContent = sub || ''; status(''); setPlacing(false);
+  showSource(regionNames(regionsUI.regions()));
   setPhase('leer'); fit();
   const L = $('loading'); L.className = 'loading on'; L.textContent = 'Lade Kartendaten …';
   try {
-    const cov = await API.coverage(lat, lon, R_WAYS);
-    if (seq !== st.loadSeq) return;
-    if (!cov.covered) { L.className = 'loading'; st.loading = false; coverageError(cov.missing); renderSide(); draw(); return; }
     const area = await loadCenterArea(lat, lon);
     if (seq !== st.loadSeq) return;
-    Object.assign(st, area, { loading: false });
+    if (area.outside || area.mapIssue) {
+      L.className = 'loading'; st.loading = false;
+      if (area.outside) coverageError(area.missing);
+      else status('Dichtheit nicht prüfbar. ' + area.mapIssue, true);
+      renderSide(); draw(); return;
+    }
+    Object.assign(st, area, { loading: false, proj: area.data.proj });
+    projectOverview();
     if (reverse) { const a = nearestAddress(area.data); center.sub = a ? `bei ${a}` : toGoogle(lat, lon); $('csub').textContent = center.sub; }
-    showSource(regionNames(area.regionsUsed));
+    showSource(regionNames(area.mapRegions));
     setPhase(pl.planned ? 'planen' : 'wahl'); fit();
     L.className = 'loading';
   } catch (e) {
@@ -163,15 +172,15 @@ async function setCenter(lat, lon, label, sub, { reverse = false } = {}) {
 // ---------- Übersichtsebene (ADR-0006) ----------
 // Koordinaten liegen als Breite/Länge vor und werden bei jedem neuen Mittelpunkt in dessen Meter umgerechnet.
 function decode(enc) { const out = new Float64Array(enc.length); let a = 0, o = 0; for (let i = 0; i < enc.length; i += 2) { a += enc[i]; o += enc[i + 1]; out[i] = a / 1e7; out[i + 1] = o / 1e7; } return out; }
-async function loadOverview() {
-  const list = await API.overview();
-  st.ovRaw = list.map(({ ov, outline }) => ({
+let latestOverview = [];
+async function readOverview(refs) {
+  const list = await API.overview(refs);
+  return list.map(({ ov, outline }) => ({
     roads: ov.roads.map(([hw, e]) => ({ hw, ll: decode(e) })),
     water: ov.water.map(([k, e]) => ({ k, ll: decode(e) })),
     places: ov.places.map(([name, kind, a, o]) => ({ name, kind, lat: a / 1e7, lon: o / 1e7 })),
     outlines: outline.map((ring) => { const ll = new Float64Array(ring.length * 2); ring.forEach(([lon, lat], i) => { ll[i * 2] = lat; ll[i * 2 + 1] = lon; }); return { ll }; }),
   }));
-  projectOverview();
 }
 function projectOverview() {
   if (!st.ovRaw.length) { st.ov = null; return; }
@@ -195,7 +204,7 @@ function overviewCenter() {
 
 // ---------- Abschätzen: Berechnung mit Live-Vorschau ----------
 function compute(full) {
-  if (!st.net || ui !== 'abschaetzen') return;
+  if (!st.net || st.mapIssue || ui !== 'abschaetzen') return;
   if (full !== false || !st.curve) {
     const c = []; for (let r = 0; r <= 1000; r += 10) { const p = plan(st.net, r, opts()).posts; c.push({ r, total: total(p), posts: p.length }); }
     st.curve = c;
@@ -252,7 +261,7 @@ function renderChart() {
 
 // ---------- Planen ----------
 function recalc() {
-  if (!st.net) return;
+  if (!st.net || st.mapIssue) return;
   if (pl.edited && !confirm('„Neu berechnen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
   record();
   pl.posts = decorate(plan(st.net, pl.radius, opts()).posts, 'berechnet');
@@ -277,6 +286,7 @@ function renderSide() {
   if (ui === 'abschaetzen') renderEstimate();
   if (ui === 'planen') {
     { const t = pl.posts.length ? 'Neu berechnen' : 'Posten berechnen'; $('recalc').title = t; $('recalc').setAttribute('aria-label', t); }
+    $('recalc').disabled = $('reestimate').disabled = !!st.mapIssue;
     $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo;
     renderHints($('hintline'), planHints());
     renderPostList($('posts'), pl.posts, st.sel, (i) => select(i, true), '', deletePost); // ohne Posten sagt es die Hinweiszeile
@@ -331,46 +341,55 @@ const view = { cx: 0, cy: 0, s: 0.5 };
 // ---------- Kartendetails nach Ausschnitt (ADR-0007) ----------
 // Ab dem Detailmaßstab lädt die Karte die Zellen des sichtbaren Ausschnitts nach, damit Markierungen auch weit
 // außerhalb der Absperrung auf einer echten Karte liegen. Zellen bleiben in einem kleinen Zwischenspeicher: als Text
-// (cellCache) und, für die Projektion des aktuellen Mittelpunkts, fertig aufbereitet (cellBuilt). So liest das
+// und, für die Projektion des aktuellen Mittelpunkts, fertig aufbereitet. So liest das
 // Verschieben und Zoomen jede Zelle nur einmal; vorher kostete jeder neue Satz von Zellen bis zu 0,1 s. Aufbereitet
 // braucht eine dicht bebaute Zelle etwa 7 MB; 16 Zellen sind so viel, wie der Ausschnitt vorher allein belegte.
 const VIEW_CELLS_MAX = 16, CELL_CACHE_MAX = 40, CELL_BUILT_MAX = 16;
-const cellCache = new Map(), viewDetail = { key: '', data: null, proj: null, timer: 0, busy: false };
-const cellBuilt = { proj: null, map: new Map() };
-/** Kartendetails der Zellen keys in der Projektion st.proj (region.js, buildCell und mergeCells). */
-async function cellsData(keys) {
-  const missing = keys.filter((k) => !cellCache.has(k));
+const viewDetail = { key: '', data: null, context: null, timer: 0, busy: false };
+function cellContext(refs, proj) {
+  return { refs, proj, texts: new Map(), built: new Map() };
+}
+/** Die Zellen gehören zum Kartenstand und zur Projektion der jeweiligen Planung. */
+async function cellsData(keys, { refs, proj, texts, built }) {
+  const missing = keys.filter((k) => !texts.has(k));
+  const batch = new Map(keys.map((k) => [k, texts.get(k)]));
   if (missing.length) {
-    const packs = await API.cells(missing);
-    for (const k of missing) cellCache.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n'));
+    const { packs, issue } = await API.cells(missing, refs);
+    if (issue) return { issue };
+    for (const k of missing) batch.set(k, packs.map((p) => p.texts[k]).filter(Boolean).join('\n'));
   }
-  const proj = st.proj, m = cellBuilt.map;
-  if (cellBuilt.proj !== proj) { m.clear(); cellBuilt.proj = proj; }
   const cells = keys.map((k) => {
-    let c;
-    if (m.has(k)) { c = m.get(k); m.delete(k); } // zuletzt benutzt ans Ende
-    else { const t = cellCache.get(k); c = t ? buildCell(proj.lat0, proj.lon0, t) : null; }
-    m.set(k, c); return c;
+    const text = batch.get(k);
+    const cell = built.has(k) ? built.get(k) : text ? buildCell(proj.lat0, proj.lon0, text) : null;
+    texts.delete(k); texts.set(k, text);
+    built.delete(k); built.set(k, cell);
+    return cell;
   });
-  // erst nach dem Aufbereiten kürzen, damit ein großer Ausschnitt (Druck, bis 64 Zellen) vollständig bleibt
-  while (cellCache.size > Math.max(CELL_CACHE_MAX, keys.length)) cellCache.delete(cellCache.keys().next().value);
-  while (m.size > Math.max(CELL_BUILT_MAX, keys.length)) m.delete(m.keys().next().value);
-  return { proj, data: mergeCells(proj.lat0, proj.lon0, cells) };
+  // Erst nach dem Aufbereiten kürzen, damit ein großer Druckausschnitt vollständig bleibt.
+  while (texts.size > Math.max(CELL_CACHE_MAX, keys.length)) texts.delete(texts.keys().next().value);
+  while (built.size > Math.max(CELL_BUILT_MAX, keys.length)) built.delete(built.keys().next().value);
+  return { data: mergeCells(proj.lat0, proj.lon0, cells) };
 }
 function scheduleViewDetail() { clearTimeout(viewDetail.timer); viewDetail.timer = setTimeout(loadViewDetail, 180); }
 async function loadViewDetail() {
-  if (!API || !W || view.s < DETAIL_MIN) return;
+  const context = st.details;
+  if (!context || !W || view.s < DETAIL_MIN) return;
   if (viewDetail.busy) { viewDetail.again = true; return; } // nach dem laufenden Laden noch einmal
   const [la1, lo1] = st.proj.toLL(view.cx - W / 2 / view.s, view.cy - H / 2 / view.s);
   const [la2, lo2] = st.proj.toLL(view.cx + W / 2 / view.s, view.cy + H / 2 / view.s);
   const keys = cellsInBox(la1, lo1, la2, lo2, VIEW_CELLS_MAX);
   if (!keys) return;
-  const key = `${st.proj.lat0},${st.proj.lon0}|${keys.join(' ')}`;
-  if (key === viewDetail.key) return;
+  const key = keys.join(' ');
+  if (context === viewDetail.context && key === viewDetail.key) return;
   viewDetail.busy = true;
   try {
-    const { proj, data } = await cellsData(keys);
-    if (proj === st.proj) { viewDetail.key = key; viewDetail.data = data; viewDetail.proj = proj; draw(); }
+    const { data, issue } = await cellsData(keys, context);
+    if (context !== st.details) return;
+    Object.assign(viewDetail, { key, data, context });
+    if (issue) status('Kartendetails nicht vollständig. ' + issue, true);
+    draw();
+  } catch (e) {
+    if (context === st.details) status('Die Kartendetails ließen sich nicht lesen: ' + e.message, true);
   } finally { viewDetail.busy = false; if (viewDetail.again) { viewDetail.again = false; scheduleViewDetail(); } }
 }
 let dpr = 1, W = 0, H = 0, pal = paletteFromCSS();
@@ -395,7 +414,7 @@ function fit() {
 function draw() {
   if (!W) return;
   // Grundkarte aus dem geladenen Ausschnitt, sonst aus den Daten um den Mittelpunkt (ADR-0007)
-  const base = viewDetail.data && viewDetail.proj === st.proj ? viewDetail.data : st.data;
+  const base = viewDetail.data && viewDetail.context === st.details ? viewDetail.data : st.data;
   renderMap(ctx, W, H, dpr, view, base, { pal, R: shownR(), tol: S.tol, posts: shown(), sel: st.sel, labels: true, overview: st.ov, center: !!center,
     sealGeo: ui === 'planen' && S.sealView ? st.sealGeo : null, entrances: ui === 'planen' && pl.posts.length ? st.seal?.entrances : null,
     marks: pl.marks.length ? projMarks() : null, msel: ui === 'planen' ? st.msel : -1, draft, symbolImage,
@@ -697,16 +716,16 @@ $('print').addEventListener('click', () => {
 $('printgo').onclick = () => { S.printGray = $('bw').checked; save(); $('printdlg').close(); startPrint(); };
 /** Druck: Zeichen in der passenden Fassung vorab laden, Kartendaten für den Ausschnitt der Übersicht bereitstellen. */
 function startPrint() {
-  const gray = !!S.printGray;
+  const gray = !!S.printGray, detail = st.details, base = st.data, proj = st.proj;
   openPrintWindow({
     savePdf: API?.savePdf,
     posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: st.seal?.open, reason: st.seal?.reason,
     daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
-    gridFor: S.grid ? (v, w, h) => gridLines(st.proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
-    prepare: async (box) => { await loadSymbols(gray); return printData(box); },
+    gridFor: S.grid ? (v, w, h) => gridLines(proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
+    prepare: async (box) => { await loadSymbols(); return printData(box, detail, base); },
   });
 }
-async function loadSymbols(gray) {
+async function loadSymbols() {
   // Auf das Laden warten statt auf decode(): decode() wartet, solange das Hauptfenster hinter dem Druckfenster liegt
   await Promise.all(pl.marks.filter((m) => m.kind === 'zeichen').map((m) => new Promise((res) => {
     symbolImage(m.symbol); const im = symImg.get('farbe/' + m.symbol);
@@ -715,11 +734,13 @@ async function loadSymbols(gray) {
   })));
 }
 // Reicht der Ausschnitt über die Daten um den Mittelpunkt (1,7 km) hinaus, lädt der Druck die Zellen dafür nach
-async function printData([x1, y1, x2, y2]) {
-  if (Math.max(Math.abs(x1), Math.abs(x2), Math.abs(y1), Math.abs(y2)) <= R_WAYS - 50) return st.data;
-  const [la1, lo1] = st.proj.toLL(x1, y1), [la2, lo2] = st.proj.toLL(x2, y2), keys = cellsInBox(la1, lo1, la2, lo2, PLAN_LIMITS.printCells);
-  if (!keys) return st.data; // Sehr große Ausschnitte verwenden die Daten um den Mittelpunkt.
-  return (await cellsData(keys)).data;
+async function printData([x1, y1, x2, y2], detail, base) {
+  if (Math.max(Math.abs(x1), Math.abs(x2), Math.abs(y1), Math.abs(y2)) <= R_WAYS - 50) return { data: base };
+  const [la1, lo1] = detail.proj.toLL(x1, y1), [la2, lo2] = detail.proj.toLL(x2, y2);
+  const keys = cellsInBox(la1, lo1, la2, lo2, PLAN_LIMITS.printCells);
+  if (!keys) return { data: base }; // Sehr große Ausschnitte verwenden die Daten um den Mittelpunkt.
+  const { data, issue } = await cellsData(keys, detail);
+  return { data: data || base, issue };
 }
 $('printcancel').onclick = $('printclose').onclick = () => $('printdlg').close();
 
@@ -936,9 +957,9 @@ function requestSave(as) {
 }
 async function savePlanUI(as) {
   if (!API || ui !== 'planen' || !st.net) { flash('Gespeichert wird eine Planung; dafür zuerst einen Ort wählen und planen.'); return; }
-  const regs = regionsUI.regions().filter((r) => (st.regionsUsed || []).includes(r.id)).map((r) => ({ region: r.name, stand: r.timestamp || null }));
+  const regs = st.mapRegions.map((r) => ({ region: r.name, stand: r.timestamp || null }));
   const text = serialize({ center, radius: pl.radius, phase: 'planen', posts: toPlanPosts(pl.posts, st.net, st.data.proj), marks: pl.marks },
-    currentSettings(), regs);
+    currentSettings(), regs, st.mapRefs);
   const savedRevision = revision;
   savingPlan = true;
   try {
@@ -970,18 +991,17 @@ async function tryCandidate() {
   let waiting = false;
   try {
     const { lat, lon } = next.plan.center;
-    const cov = await API.coverage(lat, lon, R_WAYS);
+    const area = await loadCenterArea(lat, lon, next.map);
     if (candidate !== next) return;
-    if (!cov.covered) {
-      const note = $('pendingfile');
-      note.querySelector('span').textContent = `„${next.name}“ wartet auf ${cov.missing ? 'die Region „' + cov.missing.name + '“' : 'Kartendaten'}.`;
-      note.querySelector('button').onclick = () => regionsUI.open({ select: cov.missing?.id });
+    if (area.outside || area.unavailable) {
+      const note = $('pendingfile'), missing = area.missing;
+      const waitFor = area.unavailable || next.map ? 'den gespeicherten Kartenstand' : missing ? 'die Region „' + missing.name + '“' : 'Kartendaten';
+      note.querySelector('span').textContent = `„${next.name}“ wartet auf ${waitFor}.`;
+      note.querySelector('button').onclick = () => regionsUI.open({ select: missing?.id });
       note.hidden = false; updateTitle(); waiting = true;
       if (welcome.open) welcome.close();
       return;
     }
-    const area = await loadCenterArea(lat, lon);
-    if (candidate !== next) return;
     const { plan, settings } = next;
     if (pl.dirty && !confirm('Die Planung hat ungespeicherte Änderungen. Verwerfen und eine andere öffnen?')) return;
 
@@ -992,7 +1012,7 @@ async function tryCandidate() {
       applySettings(defaults);
       if (settings) applySettings(settings);
       posts = numberPosts(decorate(fromPlanPosts(plan.posts, area.net, area.data.proj, { minPer: S.minPer, R: plan.radius }), null, area));
-      preparedSeal = planSeal(area.net, posts, plan.radius, S.tol, S.bt);
+      preparedSeal = planSeal(area.net, posts, plan.radius, S.tol, S.bt, area.mapIssue);
     } catch (e) {
       applySettings(previous);
       throw e;
@@ -1006,7 +1026,7 @@ async function tryCandidate() {
     fileName = next.name;
     hist.clear(); searching = false; drag = null; setTool('select'); setPlacing(false);
     $('clabel').textContent = center.label; $('csub').textContent = center.sub;
-    $('loading').className = 'loading'; status(''); showSource(regionNames(area.regionsUsed));
+    $('loading').className = 'loading'; status(''); showSource(regionNames(area.mapRegions));
     projectOverview(); updateTitle(); setPhase('planen', preparedSeal); fit();
     finishCandidate(true);
     const lost = posts.filter((p) => p.lost).length;
@@ -1040,14 +1060,22 @@ function startHint() {
   if (!center) { setPlacing(true); $('q').focus(); }
 }
 async function regionsChanged() {
-  cellCache.clear(); cellBuilt.map.clear(); viewDetail.key = ''; viewDetail.data = null; // Zellen können sich geändert haben
-  await loadOverview(); applyCoords();
+  latestOverview = await readOverview();
   const regs = regionsUI.regions();
-  renderSide(); // Suche erst mit einer Region
-  if (!center) showSource(regs.length ? regionNames(regs.map((r) => r.id)) : '');
-  if (!center) { st.proj = projection(...Object.values(overviewCenter())); projectOverview(); fit(); startHint(); }
-  else if (!st.data) setCenter(center.lat, center.lon, center.label, center.sub);
-  else { $('loading').className = 'loading'; draw(); }
+  if (!st.mapRefs) { st.ovRaw = latestOverview; projectOverview(); }
+  else if (st.mapRefs.some(({ id }) => !regs.some((r) => r.id === id))) {
+    st.mapIssue = 'Ein Kartenstand dieser Planung fehlt.';
+    checkSeal();
+  }
+  applyCoords();
+  renderSide();
+  if (!center) {
+    showSource(regionNames(regs));
+    st.proj = projection(...Object.values(overviewCenter()));
+    st.details = cellContext(undefined, st.proj);
+    projectOverview(); fit(); startHint();
+  } else if (!st.data && !st.loading) setCenter(center.lat, center.lon, center.label, center.sub);
+  else if (!st.loading) { $('loading').className = 'loading'; draw(); }
   if (regs.length && welcome.open) welcome.close();
   if (candidate) runFileTask(tryCandidate);
 }
