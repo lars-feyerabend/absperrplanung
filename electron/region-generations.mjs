@@ -57,18 +57,9 @@ export function findGeneration(root, ref, disk = fs) {
   return entry?.region.id === ref.id && entry.region.generation === ref.generation ? entry : null;
 }
 
-/** Findet den neuesten vollständigen Paketordner mit dem gewünschten Datenstand. */
-export function findMapStand(root, ref, disk = fs) {
-  const wanted = mapStand(ref);
-  if (!wanted) return null;
-  const dir = join(root, regionFolderName(wanted.id)), folder = generationsDir(dir);
+function newestMatchingGeneration(dir, matches, disk) {
+  const folder = generationsDir(dir);
   if (!disk.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return null;
-
-  const matches = (entry) => {
-    const candidate = mapStand(entry?.region);
-    return candidate?.id === wanted.id && candidate.sequence === wanted.sequence &&
-      candidate.timestamp === wanted.timestamp && candidate.sha256 === wanted.sha256;
-  };
   if (disk.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
     for (const generation of generationNames(dir, disk).reverse()) {
       const entry = readGeneration(join(folder, generation), generation, disk);
@@ -77,6 +68,35 @@ export function findMapStand(root, ref, disk = fs) {
   }
   const legacy = readGeneration(dir, null, disk);
   return matches(legacy) ? legacy : null;
+}
+
+/** Findet den neuesten Paketordner mit dem gewünschten Datenstand. */
+export function findMapStand(root, ref, disk = fs) {
+  const wanted = mapStand(ref);
+  if (!wanted) return null;
+  if (!wanted.sha256) {
+    return newestMatchingGeneration(join(root, regionFolderName(wanted.id)), (entry) => {
+      const candidate = mapStand(entry?.region);
+      return candidate?.id === wanted.id && candidate.sequence === wanted.sequence && candidate.timestamp === wanted.timestamp;
+    }, disk);
+  }
+
+  const sameHash = (entry) => mapStand(entry?.region)?.sha256 === wanted.sha256;
+  const named = newestMatchingGeneration(join(root, regionFolderName(wanted.id)), sameHash, disk);
+  if (named?.region.id === wanted.id) return named;
+
+  // Beim Dateiimport kann derselbe Auszug unter einem anderen Namen installiert worden sein.
+  let newest = null, newestTime = -Infinity;
+  for (const name of directories(root, disk)) {
+    const entry = newestMatchingGeneration(join(root, name), sameHash, disk);
+    if (!entry || regionFolderName(entry.region.id) !== name) continue;
+    const time = Date.parse(entry.region.updated || entry.region.installed);
+    if (!newest || time > newestTime) {
+      newest = entry;
+      newestTime = Number.isFinite(time) ? time : -Infinity;
+    }
+  }
+  return newest;
 }
 
 /** Liest einen Auszug ohne vollständigen Replikationsstand stückweise. */

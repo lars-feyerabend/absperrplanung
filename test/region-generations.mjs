@@ -130,6 +130,12 @@ try {
     assert.deepEqual(mapStand(reimport), mapStand(withDigest));
     assert.notEqual(reimport.generation, withDigest.generation);
     assert.equal(findMapStand(anotherRoot, mapStand(withDigest)).region.generation, reimport.generation);
+    const alias = await publishGeneration(anotherRoot, 'anderer-dateiname', async (stage) => ({
+      ...await fromExtract(stage), id: 'anderer-dateiname', installed: '2026-11-17T00:00:00Z',
+    }));
+    assert.equal(findMapStand(anotherRoot, mapStand(withDigest)).region.generation, reimport.generation);
+    const renamed = { ...mapStand(withDigest), id: 'frueherer-dateiname' };
+    assert.equal(findMapStand(anotherRoot, renamed).region.generation, alias.generation);
     assert.equal(findMapStand(anotherRoot, mapStand(first)), null);
   } finally { fs.rmSync(anotherRoot, { recursive: true, force: true }); }
 

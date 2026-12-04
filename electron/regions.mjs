@@ -79,7 +79,8 @@ function entries(refs, find = findGeneration) {
   if (refs === undefined) return activeGenerations(root());
   if (!Array.isArray(refs) || !refs.length || refs.length > PLAN_LIMITS.regions) return null;
   const dir = root(), result = refs.map((ref) => find(dir, ref));
-  return result.every(Boolean) && new Set(result.map(({ region }) => region.id)).size === result.length ? result : null;
+  if (!result.every(Boolean) || new Set(refs.map(({ id }) => id)).size !== refs.length) return null;
+  return [...new Map(result.map((entry) => [entry.region.id, entry])).values()];
 }
 
 function readDirectory({ dir, region, meta }) {
