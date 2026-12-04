@@ -15,6 +15,7 @@ Hier steht, **warum** die Absperrplanung so gebaut ist, wie sie ist. Jede Entsch
 | [0007](0007-manuelle-planung.md) | Planung von Hand mit Markierungen, taktischen Zeichen, Speichern als Datei und Lageübersicht im Ausdruck | Angenommen, umgesetzt; Feinschliff offen | 29.11.2026 |
 | [0009](0009-update-prozess.md) | Update-Releases prüfen, freigeben und zurücknehmen | Vorschlag | 01.12.2026 |
 | [0010](0010-planimport-und-dichtheit.md) | Planimport und Prüfung der Dichtheit | Umgesetzt, fachliche Grenzwerte vorläufig | 01.12.2026 |
+| [0011](0011-kartengenerationen-und-wiederanlauf.md) | Kartengenerationen und Wiederanlauf | Umgesetzt | 04.12.2026 |
 
 ## Neue Einträge
 
