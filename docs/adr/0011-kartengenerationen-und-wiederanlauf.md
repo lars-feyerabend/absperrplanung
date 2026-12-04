@@ -1,10 +1,10 @@
 # ADR-0011 (Kartengenerationen und Wiederanlauf)
 
-**Status** Umgesetzt
+**Status** Veröffentlichung und Planungsbindung umgesetzt. Aufbewahrung älterer Pakete und Umgang mit Paketen ohne Zellverzeichnis offen.
 
 **Datum** 04.12.2026
 
-**Entschieden von** Maintainer für die Bindung an Kartengenerationen und den Umgang mit bestehenden Paketen. Die technische Umsetzung folgt dieser Entscheidung.
+**Entschieden von** Der Maintainer hat am 4. Dezember 2026 festgelegt, wie der Datenstand gebildet wird und wie die App beim Öffnen einer Datei mit einem fehlenden Stand verfährt.
 
 ## Kontext
 
@@ -16,14 +16,20 @@ Die App erstellt Auszug, Umriss, Zellen, Übersicht, Suchindex und Metadaten gem
 
 Das Zellverzeichnis enthält die beim Bau tatsächlich erzeugten Dateien. Ein dort fehlender Schlüssel steht für eine leere Zelle. Fehlt dagegen eine eingetragene Datei oder ist sie unlesbar, erscheint „Dichtheit nicht prüfbar“. Die Prüfung neuer Pakete betrachtet die Vereinigung der Umrisse. Eine Lücke im Inneren löst ebenfalls den Prüfhinweis aus. Überlappende Regionen können eine Lücke ausfüllen. Liegt ein Stück des Kreisrands außerhalb, bleibt die Berechnung gesperrt.
 
-Die Planung verwendet für Umrissprüfung, Wegenetz, Karte und Ausdruck dieselben Generationen. Das Dateiformat speichert die Regions- und Generationskennungen in Lesereihenfolge. Eine Datei mit diesen Kennungen wartet bei einem fehlenden Stand auf seine Wiederherstellung. Eine ältere Planungsdatei ohne Kennungen kann wie bisher mit dem verfügbaren Bestand geöffnet werden. Das alte Regionslayout sowie das Leseverhalten von Paketen ohne Zellverzeichnis bleiben bis zu einer eigenen Entscheidung bestehen.
+## Datenstand einer Planung
+
+Eine offene Planung verwendet für Umrissprüfung, Wegenetz, Karte und Ausdruck dieselben lokalen Paketordner. Die Planungsdatei enthält pro Region die Regionskennung, Replikationssequenz und den Zeitstempel. Bei einem neuen Auszug ohne vollständige Replikationsangaben verwendet die App die Regionskennung und die SHA-256-Summe des PBF. Damit lässt sich derselbe Datenstand auch auf einem anderen Rechner oder nach dem erneuten Übernehmen desselben Auszugs finden. Gibt es mehrere Pakete mit demselben Stand, wählt die App das neueste. Ein altes Paket mit Sequenz und Zeitstempel in `region.json` kann ebenfalls einem Datenstand zugeordnet werden.
+
+Fehlt ein gespeicherter Stand, bietet die App an, die Planung mit den vorhandenen Regionen zu öffnen, sofern diese den Umkreis abdecken. Sie nennt beide Stände. Bei Ablehnung wartet die Datei weiter. Beim Öffnen mit dem vorhandenen Stand prüft die App die Zuordnung der gespeicherten Posten nach [ADR-0010 (Planimport und Prüfung der Dichtheit)](0010-planimport-und-dichtheit.md). Bis zur Neuberechnung meldet sie zusätzlich „Dichtheit nicht prüfbar“ wegen des abweichenden Kartenstands. Bildschirm und PDF nennen beide Stände. Erst die Neuberechnung bindet die Planung an den vorhandenen Stand.
 
 ## Verworfene Alternativen
 
-Der dateiweise Austausch lässt nach Abbruch verschiedene Datenstände nebeneinander liegen. Die Übernahme des aktuellen Kartenstands beim Öffnen einer gebundenen Datei könnte Wegzuordnungen und Prüfung unbemerkt ändern. Das automatische Entfernen früherer Generationen würde Planungsdateien treffen, deren Speicherorte und Sicherungen die App nicht kennt.
+Der dateiweise Austausch lässt nach Abbruch verschiedene Datenstände nebeneinander liegen. Die Kennung eines lokalen Ordners lässt sich auf einem anderen Rechner und nach einem Neubau aus demselben Auszug nicht wiederfinden. Die ungefragte Übernahme eines anderen Kartenstands könnte Wegzuordnungen und Prüfung unbemerkt ändern.
 
-## Folgen
+## Folgen und offene Punkte
 
-Ein Abbruch vor der Veröffentlichung lässt den vorherigen Stand verfügbar. Beim normalen Regionswechsel wachsen die Ordner, weil frühere Generationen erhalten bleiben. Das ausdrückliche Löschen einer Region gibt deren Speicherplatz frei und entfernt auch die Stände, die Planungsdateien zum Öffnen brauchen.
+Ein Abbruch vor der Veröffentlichung lässt den vorherigen Stand verfügbar. Erst nachdem der neue Stand aktiv ist, entfernt die App die PBF-Auszüge älterer Stände und des alten Layouts. Der aktive Auszug bleibt für die nächste Aktualisierung erhalten. Bei einem Löschfehler bleibt die neue Generation aktiv und die App versucht die Bereinigung beim nächsten Start erneut.
 
-Für den Offline-Wiederanlauf werden die Planungsdateien und die vollständigen Regionsordner mit den referenzierten Generationen gesichert. Bei geschlossener App werden die Regionsordner in `regionen/` zurückkopiert. Beim anschließenden Öffnen lässt sich der gesicherte Kartenstand am angezeigten Datum und an den gespeicherten Kennungen prüfen. Ein erneuter Bau desselben Auszugs erzeugt eine eigene Generationskennung.
+Die fertigen älteren Pakete bleiben vorläufig erhalten und belegen weiter Speicherplatz. Die Aufbewahrungsdauer ist offen. Der Umgang mit alten Paketen ohne Zellverzeichnis ist ebenfalls offen. Sie behalten ihr bisheriges Leseverhalten. Bei einem Altbestand ohne bestimmbaren Datenstand bleibt eine daraus gespeicherte Planung wie eine ältere Planungsdatei ohne feste Bindung lesbar.
+
+Für den Offline-Wiederanlauf werden die Planungsdateien und die Regionsordner mit den benötigten Kartenständen gesichert. Bei geschlossener App werden die Regionsordner in `regionen/` zurückkopiert. Derselbe ursprüngliche Auszug kann den passenden Stand auch durch einen erneuten Bau bereitstellen. Das ausdrückliche Löschen einer Region entfernt alle ihre Pakete.
