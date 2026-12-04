@@ -3,13 +3,14 @@
 // Erwartet: dieselben Posten über alle Radien und dieselben Ortsbeschreibungen wie direkt aus der Antwort.
 // Mit REGION_DIR=<Ordner eines gebauten Pakets> läuft zusätzlich der Abgleich gegen echte Paketdaten.
 // Aufruf: node test/region.mjs (läuft mit npm test)
-import { readFileSync, existsSync } from 'node:fs';
-import { gunzipSync, brotliDecompressSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { buildArea } from '../src/osm.js';
 import { buildNetwork, plan, total } from '../src/plan.js';
 import { makeDescriber } from '../src/describe.js';
 import { encodeLine, decodeLine, isPolygon } from '../src/regionformat.js';
-import { loadAreaFromRegions, CELL_DLAT, CELL_DLON } from '../src/region.js';
+import { loadAreaFromRegions, cellsAround, CELL_DLAT, CELL_DLON } from '../src/region.js';
+import { cellDirectory, readRegionCells } from '../electron/region-package.mjs';
 import { prepareIndex, search, norm } from '../src/search.js';
 
 const LAT = 50.7573888, LON = 6.1592696, OPTS = { tol: 25, merge: 5, minPer: 2, bt: false };
@@ -80,9 +81,15 @@ ok(textsSame === texts, `Ortsbeschreibungen aus Zellen: ${texts - textsSame} von
 }
 
 // 4. Optional: echtes Paket (REGION_DIR) gegen die Overpass-Antwort vom 15.11.2026
-if (process.env.REGION_DIR && existsSync(process.env.REGION_DIR + '/meta.json')) {
+if (process.env.REGION_DIR) {
   const dir = process.env.REGION_DIR;
-  const R = await loadAreaFromRegions(LAT, LON, [async (k) => { const f = `${dir}/cells/${k}.br`; return existsSync(f) ? brotliDecompressSync(readFileSync(f)).toString('utf8') : null; }]);
+  const meta = JSON.parse(readFileSync(dir + '/meta.json', 'utf8'));
+  const region = { name: meta.name || dir };
+  const directory = cellDirectory({ meta, region });
+  ok(!!directory, 'Das Abgleichpaket besitzt ein Zellverzeichnis.');
+  const { packs: [pack], issue } = await readRegionCells([{ packageDir: dir, region, directory }], cellsAround(LAT, LON));
+  ok(!issue, issue);
+  const R = await loadAreaFromRegions(LAT, LON, [async (k) => pack.texts[k] || null]);
   const nR = buildNetwork(R); let same = 0;
   for (let r = 0; r <= 1000; r += 10) { const pa = plan(nA, r, OPTS).posts, pr = plan(nR, r, OPTS).posts; if (pa.length === pr.length && total(pa) === total(pr)) same++; }
   ok(same === 101, `echtes Paket: Posten bei ${101 - same} von 101 Radien anders als am 15.11.`);

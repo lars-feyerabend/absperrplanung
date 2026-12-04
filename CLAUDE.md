@@ -19,8 +19,9 @@ electron/region-package.mjs   begrenzt das Entpacken von Zellen, Übersicht und 
 electron/app-files.mjs        prüft die kanonischen Dateipfade für app://
 electron/network-log.mjs      begrenzt Inhalt und Größe beider Netzprotokolle
 electron/region-operations.mjs  prüft den Regionsstand, das Löschziel und die Auswahl von osmium
+electron/region-generations.mjs  veröffentlicht geprüfte Generationen, löst Kartenstände auf und räumt abgelöste Auszüge weg
 electron/worker.mjs     Hintergrundprozess für osmium und den Aufbau
-tools/region-build.mjs  baut das Regionspaket (Zellen, Übersicht, Suchindex) aus einem Auszug
+tools/region-build.mjs  baut Zellen, Zellverzeichnis, Übersicht und Suchindex aus einem Auszug
 index.html, styles.css  Oberfläche (eine Seite, ES-Module ohne Build)
 src/main.js             Oberfläche, Modi, Karte, Werkzeuge, Datei, Druckstart (ADR-0007)
 src/ui/                 Seitenbereich, Dialog „Optionen“, Markierungen im Seitenbereich
@@ -51,7 +52,7 @@ LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften,
 
 ```bash
 npm run app          # startet die Electron-App (vorher npm install; osmium muss installiert sein)
-npm test             # Dichtheit (768 Fälle), Koordinaten, Zeilenformat, Lader, Suche, Regionsoperationen, Übertragungsgrenzen und App-Dateien
+npm test             # Dichtheit (768 Fälle), Koordinaten, Regionspakete, Wiederanlauf, Übertragungsgrenzen und App-Dateien
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=<auszug.osm.pbf> npm run test:app   # App und PDF-Inhalte mit pdftotext prüfen, nur außerhalb der Sandbox
 REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
@@ -69,6 +70,7 @@ Der Paket-Rauchtest braucht Node 22. Er läuft bei jedem Release-Bau auf der ent
 - 🔴 **Sicherheit vor Bequemlichkeit:** Fehlende Wege bedeuten fehlende Absperrposten. Unvollständige Kartendaten dürfen nie still als vollständig gelten: Reicht der Umkreis über die geladenen Regionen hinaus, rechnet die App nicht (ADR-0006). Jede Änderung am Paketformat muss den Abgleich mit den Daten vom 15.11.2026 bestehen (`REGION_DIR=… npm test`).
 - 🔴 **Nur Dienste aus der EU oder Großbritannien, vorzugsweise Deutschland** (Maintainer, 15.11.2026, um Großbritannien erweitert am 29.11.2026, ADR-0003): Betreiber und Server in der EU oder in Großbritannien. Bezüge zu anderen Ländern sind tabu, auch für Schriften, Bibliotheken von CDNs und Links. Auslieferung über ein Netz eines US-Anbieters (etwa Fastly) ist noch nicht entschieden, also nicht verwenden. Jeder Dienst steht mit Betreiber und Serverstandort im README unter „Externe Dienste“; ein neuer kommt erst nach Prüfung (IP-Adresse, RIPE-Datenbank, Impressum) hinzu.
 - **Regionsoperationen im Hauptprozess:** Nur ein gültiger Gleichstand gilt als aktuell. Löschen erfordert eine installierte Region mit einem eigenen Ordner direkt unter `regionen/`. Die gepackte App verwendet ausschließlich das beigelegte osmium. `OSMIUM_PATH` gilt nur in der Entwicklung.
+- **Kartengenerationen:** Neue Kartenstände werden erst nach dem Bau und der Prüfung als Ganzes freigeschaltet. Offene Planungen halten die verwendeten Generationen fest. Planungsdateien speichern den reproduzierbaren Kartenstand. Ein abweichender Stand erfordert Zustimmung und einen Prüfhinweis auf Bildschirm und Papier bis zur Neuberechnung. Abgelöste PBF-Auszüge werden entfernt. Pakete ohne Zellverzeichnis behalten ihr bisheriges Leseverhalten. Siehe ADR-0011 (Kartengenerationen und Wiederanlauf).
 - Downloadtests verwenden ausschließlich einen lokalen HTTP-Server. Der App-Test verwendet für den Dateiimport einen lokalen Katalog.
 - **Geofabrik schonen:** Auszüge nur auf Anlass laden; zum Testen den vorhandenen Auszug übernehmen („Auszug aus Datei übernehmen“, `REGION_PBF`) statt neu herunterzuladen.
 - Dateioptionen gelten für die geöffnete Planung. Eine ungeklärte Wegzuordnung oder ein Wegenetz ohne prüfbare Verbindung von innen nach außen erfordert den Hinweis „Dichtheit nicht prüfbar“ auf Bildschirm und Papier. Die Node-Tests prüfen die Zuordnung und die Importgrenzen. Der App-Test prüft zusätzlich die persönlichen Standards beim Dateiwechsel und den Hinweis im PDF. Siehe ADR-0010 (Planimport und Prüfung der Dichtheit).

@@ -68,6 +68,7 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .qleg .row img { width: 12mm; height: 6mm; object-fit: contain; }
 .qleg .row.z img { height: 8mm; }
 .qleg small { color: #4A5263; }
+.map-stands { overflow-wrap: anywhere; }
 .warnbox { border: .5mm solid #B00020; color: #B00020; border-radius: 1.5mm; padding: 1.5mm 2.5mm; font-weight: 600; margin: 2mm 0; }
 .qleg .src { margin-top: auto; color: #4A5263; font-size: 7.6pt; line-height: 1.3; }
 /* Druckbereich A4 hochkant: 297 mm minus 2 x 12 mm Rand = 273 mm; 1 mm Luft gegen Rundung der Druck-Engines */
@@ -143,8 +144,8 @@ function swatch(m, gray, symbolImage) {
 }
 
 /**
- * Öffnet das Druckfenster. o: { posts, center, R, tol, withMaps, gray, open, reason, daten, marks (projiziert),
- *   symbolImage(id), gridFor(view, W, H), prepare(box) → Promise der Kartendaten für den Ausschnitt }
+ * Öffnet das Druckfenster. o: { posts, center, R, tol, withMaps, gray, open, reason, daten, mapComparison, marks (projiziert),
+ *   symbolImage(id), gridFor(view, W, H), prepare(box) → Promise mit Kartendaten und optionalem Prüfhinweis }
  * Das Fenster öffnet sofort, damit es nicht als ungefragtes Fenster gilt; die Bilder entstehen danach.
  */
 export function openPrintWindow(o) {
@@ -165,7 +166,7 @@ export function openPrintWindow(o) {
   const padX = (x2 - x1) * 0.08 + 40, padY = (y2 - y1) * 0.08 + 40;
   x1 -= padX; x2 += padX; y1 -= padY; y2 += padY;
 
-  Promise.resolve(o.prepare ? o.prepare([x1, y1, x2, y2]) : null).then((data) => {
+  Promise.resolve(o.prepare ? o.prepare([x1, y1, x2, y2]) : {}).then(({ data, issue }) => {
     const now = new Date();
     const date = now.toLocaleDateString('de-DE') + ', ' + now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const sum = posts.reduce((s, p) => s + p.per, 0);
@@ -177,7 +178,8 @@ export function openPrintWindow(o) {
     const ov = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, s: os };
     // Zeichen und Markierungen in fester Papiergröße: Kartenfeld 205 mm breit, Handkarte etwa 186 mm
     const overview = renderToDataURL(data, ov, OW, OH, { ...common, postScale: 1.7, markScale: OW / 204 / 4, grid: o.gridFor?.(ov, OW, OH), gridLeft: 0, gridTop: 0, labelSize: 13 }, 1.5);
-    const warn = o.reason ? `Dichtheit nicht prüfbar. ${esc(o.reason)}` : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
+    const reason = o.reason || issue;
+    const warn = reason ? `Dichtheit nicht prüfbar. ${esc(reason)}` : o.open ? `Achtung: ${o.open} ${o.open === 1 ? 'Zugang' : 'Zugänge'} ungesperrt.` : '';
     const legendMarks = marks.filter((pm) => pm.m.name || pm.m.kind === 'text').map((pm) => `<div class="row${pm.m.kind === 'zeichen' ? ' z' : ''}"><img src="${swatch(pm.m, gray, symbolImage)}" alt=""><span>${esc(pm.m.kind === 'text' ? pm.m.text : pm.m.name)}<br><small>${esc(KINDS[pm.m.kind])}</small></span></div>`).join('');
     const ring = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.strokeStyle = pal.thw; x.lineWidth = 2.6; x.setLineDash([6, 3]); x.beginPath(); x.arc(24, 12, 9, 0, Math.PI * 2); x.stroke(); return c.toDataURL(); })();
     const postDot = (() => { const c = document.createElement('canvas'); c.width = 144; c.height = 72; const x = c.getContext('2d'); x.scale(3, 3); x.fillStyle = gray ? '#333' : LIGHT.post; x.beginPath(); x.arc(24, 12, 7, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = '600 8px "IBM Plex Mono",monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('1', 24, 12.5); return c.toDataURL(); })();
@@ -207,7 +209,7 @@ export function openPrintWindow(o) {
             <div><label>Ankunft gemeldet</label><input class="f tbig" data-k="p${p.n}-an" aria-label="Ankunft gemeldet, Uhrzeit"></div>
           </div>
           <p class="cloc">${esc(p.desc.text)}</p>
-          ${o.reason ? `<div class="warnbox">${warn}</div>` : ''}
+          ${reason ? `<div class="warnbox">${warn}</div>` : ''}
           <p class="ckind">${esc(p.desc.kinds)}${p.desc.shift ? ', ' + esc(p.desc.shift) : ''}. Absperrung um ${esc(center.label)}, Radius ${fmt(R)} m.</p>
           <div class="coords">
             <div><span>UTMREF (WGS84)</span><b>${toUTMREF(p.lat, p.lon)}</b></div>
@@ -243,6 +245,7 @@ export function openPrintWindow(o) {
   <h1>Postenliste Absperrung</h1>
   <p class="sub">${esc(center.label)}${center.sub ? ', ' + esc(center.sub) : ''}. Mittelpunkt ${cLL}, UTMREF ${toUTMREF(center.lat, center.lon)}. Erstellt am ${date}.</p>
   ${warn ? `<div class="warnbox">${warn}</div>` : ''}
+  ${(o.mapComparison || []).map((text) => `<p class="map-stands">${esc(text)}</p>`).join('')}
   <div class="meta">
     <div><b>${fmt(R)} m</b><span>Sperrradius</span></div>
     <div><b>± ${fmt(tol)} m</b><span>Verschiebung zulässig</span></div>

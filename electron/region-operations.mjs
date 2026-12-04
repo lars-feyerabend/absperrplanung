@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
-export function validSequence(sequence) {
-  return Number.isSafeInteger(sequence) && sequence > 0;
-}
+import { validSequence } from '../src/regionformat.js';
+
+export { validSequence };
 
 export function readReplicationState(local, state) {
   const fields = [...state.matchAll(/^[ \t]*sequenceNumber[ \t]*=([^\r\n]*)$/gm)];
@@ -28,7 +28,14 @@ export function readJSON(file, fileSystem = fs) {
   try { return JSON.parse(fileSystem.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
-export function removeInstalledRegion(root, id, fileSystem = fs) {
+function legacyMetadata(target, disk) {
+  if (disk.statSync(join(target, 'paket', 'meta.json'), { throwIfNoEntry: false })?.isFile()) {
+    return readJSON(join(target, 'region.json'), disk);
+  }
+  return null;
+}
+
+export function removeInstalledRegion(root, id, fileSystem = fs, metadata = legacyMetadata) {
   const unknown = 'Diese Region ist nicht installiert.';
   if (typeof id !== 'string' || !id) throw new Error(unknown);
   if (!fileSystem.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(unknown);
@@ -39,8 +46,7 @@ export function removeInstalledRegion(root, id, fileSystem = fs) {
       dirname(fileSystem.realpathSync(target)) !== dataDir) {
     throw new Error(unknown);
   }
-  if (readJSON(join(target, 'region.json'), fileSystem)?.id !== id ||
-      !fileSystem.statSync(join(target, 'paket', 'meta.json'), { throwIfNoEntry: false })?.isFile()) {
+  if (metadata(target, fileSystem)?.id !== id) {
     throw new Error(unknown);
   }
 

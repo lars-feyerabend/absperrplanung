@@ -7,6 +7,38 @@
 //   Straßen, Bahn, Gewässerlinien und Knoten auf 1e-7 Grad (wie OSM selbst, damit gemeinsame Knoten
 //   gemeinsam bleiben), Flächen und Gebäude auf 1e-6 Grad (etwa 10 cm) und ohne den wiederholten Schlusspunkt.
 export const FORMAT_VERSION = 2;
+export const CELL_KEY = /^-?\d+_-?\d+$/;
+export const CELL_DIGEST = /^[a-f0-9]{64}$/;
+export const GENERATION_ID = /^\d{16}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export const LEGACY_GENERATION_ID = /^legacy-[a-f0-9]{64}$/;
+
+const validRegionId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 200;
+
+export function validGenerationRef(ref) {
+  return validRegionId(ref?.id) && typeof ref.generation === 'string' &&
+    (GENERATION_ID.test(ref.generation) || LEGACY_GENERATION_ID.test(ref.generation));
+}
+
+export function validSequence(sequence) {
+  return Number.isSafeInteger(sequence) && sequence > 0;
+}
+
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function replicationTimestamp({ sequence, timestamp }) {
+  if (!validSequence(sequence) || typeof timestamp !== 'string' || !TIMESTAMP.test(timestamp)) return null;
+  const time = Date.parse(timestamp);
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** Ableitbar aus den Metadaten neuer und alter Pakete und aus den Referenzen in einer Planungsdatei. */
+export function mapStand(ref) {
+  if (!validRegionId(ref?.id)) return null;
+  const { id, sequence, sha256 } = ref, timestamp = replicationTimestamp(ref);
+  if (timestamp) return { id, sequence, timestamp };
+  if (typeof sha256 === 'string' && CELL_DIGEST.test(sha256)) return { id, sha256 };
+  return null;
+}
 
 const KEY = {
   highway: 'h', name: 'n', ref: 'r', bridge: 'b', tunnel: 't', service: 's', area: 'a', building: 'B', landuse: 'l',

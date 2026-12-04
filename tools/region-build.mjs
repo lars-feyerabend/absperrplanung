@@ -8,10 +8,11 @@
 //   cells/<zeile>_<spalte>.br   Objekte je Zelle im Zeilenformat aus src/regionformat.js
 //   overview.json.br            vereinfachte Hauptstraßen, Gewässer, Ortsnamen
 //   search.json.br              Adressen, Straßen, Einrichtungen, Orte
-//   meta.json                   Raster, Umfang, Zählungen, Laufzeiten
+//   meta.json                   Raster, Umfang, Zählungen, Laufzeiten, Zellverzeichnis mit Prüfsummen
 import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readdirSync, readFileSync, existsSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync, readdirSync, readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants as Z } from 'node:zlib';
@@ -114,9 +115,14 @@ function searchIndex(s) {
 }
 const centroid = (coords) => { let x = 0, y = 0; for (const [lon, lat] of coords) { x += lon; y += lat; } return [x / coords.length, y / coords.length]; };
 
-export async function buildRegion({ pbf, out, osmium = process.env.OSMIUM_PATH || 'osmium', name = '', onProgress = () => {} }) {
+export async function buildRegion(options) {
+  const work = mkdtempSync(join(options.workDir || tmpdir(), 'region-build-'));
+  try { return await buildPackage(options, work); }
+  finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+async function buildPackage({ pbf, out, osmium = process.env.OSMIUM_PATH || 'osmium', name = '', onProgress = () => {} }, work) {
   const t = { start: Date.now() };
-  const work = join(tmpdir(), `region-build-${process.pid}-${Date.now()}`); mkdirSync(work, { recursive: true });
   rmSync(out, { recursive: true, force: true }); mkdirSync(join(out, 'cells'), { recursive: true });
   const header = (key) => { try { return execFileSync(osmium, ['fileinfo', '-g', key, pbf], { encoding: 'utf8' }).trim(); } catch { return ''; } };
   const source = { timestamp: header('header.option.osmosis_replication_timestamp'), sequence: Number(header('header.option.osmosis_replication_sequence_number')) || null, base_url: header('header.option.osmosis_replication_base_url') };
@@ -129,6 +135,8 @@ export async function buildRegion({ pbf, out, osmium = process.env.OSMIUM_PATH |
   onProgress({ phase: 'aufbereiten' });
   const cfg = join(work, 'export.json'); writeFileSync(cfg, JSON.stringify(EXPORT_CONFIG));
   const proc = spawn(osmium, ['export', '--no-progress', '-c', cfg, '-u', 'type_id', '-f', 'geojsonseq', '-x', 'print_record_separator=false', filtered], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = new Promise((resolve) => proc.once('close', resolve));
+  proc.once('error', (e) => { stderr += e.message; });
   let stderr = ''; proc.stderr.on('data', (d) => { stderr += d; });
 
   const buf = new Map(); let bufBytes = 0;
@@ -203,27 +211,28 @@ export async function buildRegion({ pbf, out, osmium = process.env.OSMIUM_PATH |
       if (tags.natural === 'water' && Math.abs(b[2] - b[0]) * Math.abs(b[3] - b[1]) > 4e-6) ov.water.push(['a', encode(simplify(coords, 25))]); // ab etwa 3 ha
     });
   }
-  const code = await new Promise((r) => proc.on('close', r));
+  const code = await closed;
   if (code !== 0) throw new Error('osmium export: ' + stderr.trim());
   flush();
   t.export = Date.now();
 
   onProgress({ phase: 'packen' });
   let cellBytes = 0, cellCount = 0;
+  const cellDirectory = {};
   for (const f of readdirSync(join(out, 'cells'))) {
     const p = join(out, 'cells', f), br = brotliCompressSync(readFileSync(p), BROTLI);
     writeFileSync(p.replace(/\.txt$/, '.br'), br); rmSync(p); cellBytes += br.length; cellCount++;
+    cellDirectory[f.slice(0, -4)] = createHash('sha256').update(br).digest('hex');
   }
   const ovBr = brotliCompressSync(JSON.stringify(ov), { params: { [Z.BROTLI_PARAM_QUALITY]: 11 } }); // klein, die höchste Stufe kostet hier nur Sekunden
   writeFileSync(join(out, 'overview.json.br'), ovBr);
   const sBr = brotliCompressSync(JSON.stringify(searchIndex(search)), BROTLI);
   writeFileSync(join(out, 'search.json.br'), sBr);
   t.pack = Date.now();
-  rmSync(work, { recursive: true, force: true });
 
   const meta = {
     format: FORMAT_VERSION, name, cell: { dlat: CELL_DLAT, dlon: CELL_DLON }, bbox: bb, source, count,
-    bytes: { cells: cellBytes, overview: ovBr.length, search: sBr.length }, cells: cellCount,
+    bytes: { cells: cellBytes, overview: ovBr.length, search: sBr.length }, cells: cellCount, cellDirectory,
     seconds: { filter: (t.filter - t.start) / 1000, export: (t.export - t.filter) / 1000, pack: (t.pack - t.export) / 1000, total: (t.pack - t.start) / 1000 },
     built: new Date().toISOString(),
   };

@@ -2,7 +2,7 @@
 // Angelegt am 29.11.2026, als die Karte dort pro Bild eine halbe Sekunde brauchte (render.js, Gebäude).
 //
 // Aufruf: REGION=<…/regionen/duesseldorf-regbez> node test/karte-tempo.mjs
-//   REGION ist der Ordner einer installierten Region (region.json, region.poly, paket/), etwa aus dem Datenordner der
+//   REGION ist der Ordner einer installierten Region, etwa aus dem Datenordner der
 //   App unter ~/Library/Application Support/absperrplanung/regionen/. Er wird nur gelesen: Der Test klont ihn in einen
 //   eigenen Datenordner. Optional: CENTER (Standard „51.2569, 7.1463“), RADIUS (1000), OUT (JSON-Datei), PROFILE=1
 //   (Rechenzeit je Funktion), PORT (9336, damit ein laufendes test/app.mjs auf 9335 nicht stört), APP_ROOT (Ordner
@@ -13,22 +13,24 @@
 // Aufgaben (über 50 ms) samt dem Nachladen der Zellen nach dem Loslassen. Messwerte vom 29.11.2026 (MacBook, Retina):
 // vorher 528 ms je Bild, alle Bilder über 50 ms; nachher 8 ms je Bild, keines über 50 ms.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { activeGeneration } from '../electron/region-generations.mjs';
 
 const ROOT = process.env.APP_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..'); // APP_ROOT: anderer Stand zum Vergleich
 const SRC = process.env.REGION, PORT = +(process.env.PORT || 9336);
 const CENTER = process.env.CENTER || '51.2569, 7.1463', RADIUS = +(process.env.RADIUS || 1000), OUT = process.env.OUT;
-if (!SRC || !existsSync(join(SRC, 'paket', 'meta.json'))) { console.error('REGION fehlt oder ist kein Ordner einer installierten Region.'); process.exit(2); }
+const installed = SRC ? activeGeneration(SRC) : null;
+if (!installed) { console.error('REGION fehlt oder ist kein Ordner einer installierten Region.'); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const p of [9335, PORT]) if (await fetch(`http://127.0.0.1:${p}/json/version`).then(() => true, () => false)) { console.error(`Port ${p} ist belegt; eine ältere Instanz läuft noch. Bitte beenden.`); process.exit(2); }
 
 const userData = mkdtempSync(join(tmpdir(), 'absperr-tempo-'));
 const rdir = join(userData, 'regionen', SRC.split('/').filter(Boolean).pop()); mkdirSync(rdir, { recursive: true });
-for (const f of ['region.json', 'region.poly']) execFileSync('cp', ['-c', join(SRC, f), join(rdir, f)]);
-execFileSync('cp', ['-cR', join(SRC, 'paket'), join(rdir, 'paket')]); // -c: Klon auf APFS, kostet keinen Platz
+for (const f of ['region.json', 'region.poly']) execFileSync('cp', ['-c', join(installed.dir, f), join(rdir, f)]);
+execFileSync('cp', ['-cR', join(installed.dir, 'paket'), join(rdir, 'paket')]); // -c: Klon auf APFS, kostet keinen Platz
 const app = spawn(join(ROOT, 'node_modules/.bin/electron'), [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], { stdio: 'ignore' });
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
 process.on('exit', cleanup); process.on('uncaughtException', (e) => { console.error(e); cleanup(); process.exit(1); });

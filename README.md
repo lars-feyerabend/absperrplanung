@@ -63,7 +63,7 @@ Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mitte
 ## Grenzen
 
 - **Planungshilfe, keine Erkundung:** Die App rechnet mit den Wegen, die in OpenStreetMap erfasst sind. Fehlt dort ein Weg oder ist er falsch eingetragen, fehlt auch der Posten. Die Planung ersetzt nicht die Erkundung vor Ort, und die Verantwortung für die Absperrung bleibt bei der Führungskraft im Einsatz.
-- **Stand der Daten:** Die App zeigt in der Statuszeile und auf der Lageübersicht im Ausdruck, von wann die Kartendaten sind; „Aktualisieren“ im Dialog „Regionen“ holt die Änderungen seit dem letzten Laden.
+- **Stand der Daten:** Die App zeigt in der Statuszeile und auf der Lageübersicht im Ausdruck, von wann die Kartendaten sind. „Aktualisieren“ im Dialog „Regionen“ holt die Änderungen seit dem letzten Laden und schaltet den neuen Kartenstand nach der Prüfung als Ganzes frei. Offene Planungen verwenden weiter ihren bisherigen Stand.
 - **Kein offizielles Werkzeug:** Die Absperrplanung ist ein privates Projekt und kein Produkt des THW oder einer anderen Organisation.
 - **Geräte:** gedacht für Notebook oder Desktop mit Drucker unter Windows, macOS (Apple Silicon) und Linux, nicht für das Handy.
 
@@ -89,11 +89,11 @@ Die Werkzeuge stehen links in der Karte, sobald die Planung läuft (ADR-0007). V
 
 Den Seitenbereich mit Postenliste und Markierungen blendet der Knopf rechts oben in der Kopfleiste ein und aus. Rückgängig und Wiederholen gehen über ⌘ Z und ⇧ ⌘ Z oder die Pfeile im Seitenbereich. „Neu berechnen“ ersetzt alle Posten, lässt Markierungen aber stehen.
 
-**Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen und die Einstellungen der Berechnung. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel. Beim Öffnen bleibt die bisherige Planung samt Speicherziel aktiv, bis die neue Datei und ihre Kartendaten bereit sind. Fehlt eine Region, nennt die App die wartende Datei. Sobald die Region geladen ist, setzt sie das Öffnen fort.
+**Speichern:** nur als Datei, über das Menü „Datei“ oder das Menü oben links (⌘ S, ⌘ O). Die Datei enthält Ort, Radius, Posten, Markierungen, die Einstellungen der Berechnung und, soweit bestimmbar, den Kartenstand. Ungespeicherte Änderungen zeigt ein Punkt im Fenstertitel. Beim Öffnen bleibt die bisherige Planung samt Speicherziel aktiv, bis die neue Datei und ihre Kartendaten bereit sind. Ein passender Kartenstand kann auch aus demselben Auszug auf einem anderen Rechner stammen. Fehlt er, bietet die App bei vorhandener Gebietsabdeckung an, die Planung mit dem angezeigten vorhandenen Stand zu öffnen. Bis zur Neuberechnung melden Bildschirm und Ausdruck „Dichtheit nicht prüfbar“ und nennen beide Stände. Ältere Dateien ohne festen Stand verwenden weiterhin die verfügbaren Regionen.
 
 Die Berechnungseinstellungen einer geöffneten Datei gelten für diese Planung. Wer dort Optionen ändert, speichert sie mit der Planung. Bei einem neuen Mittelpunkt gelten wieder die persönlichen Standardwerte. Überschreitet eine Datei die Mengengrenzen für Posten, Kräfte, Wegreferenzen, Markierungen oder Druck, nennt die App den Grund und lässt die bisherige Planung geöffnet.
 
-**Dichtheit nicht prüfbar.** Dieser Hinweis erscheint, wenn eine gespeicherte Wegzuordnung nicht zur Position des Postens passt, die Linie zu nah am Datenrand liegt oder das berücksichtigte Wegenetz schon ohne Posten keinen inneren Knoten mit dem äußeren Rand verbindet. Der Grund steht auch auf Lageübersicht, Postenliste und Handkarten. Einen Posten mit ungeklärter Zuordnung kann man prüfen und neu setzen. Die vorläufigen Grenzen stehen in [ADR-0010 (Planimport und Prüfung der Dichtheit)](docs/adr/0010-planimport-und-dichtheit.md).
+**Dichtheit nicht prüfbar.** Dieser Hinweis erscheint bei neuen Paketen, wenn im Umkreis eine erwartete Kartenzelle fehlt oder unlesbar ist oder wenn die Regionsumrisse eine Lücke im Inneren lassen. Der Hinweis erscheint auch, wenn eine gespeicherte Wegzuordnung nicht zur Position des Postens passt, die Linie zu nah am Datenrand liegt oder das berücksichtigte Wegenetz schon ohne Posten keinen inneren Knoten mit dem äußeren Rand verbindet. Der Grund steht auch auf Lageübersicht, Postenliste und Handkarten. Einen Posten mit ungeklärter Zuordnung kann man prüfen und neu setzen. Die vorläufigen Grenzen für Wegzuordnung und Druck stehen in [ADR-0010 (Planimport und Prüfung der Dichtheit)](docs/adr/0010-planimport-und-dichtheit.md).
 
 ## Selbst bauen und entwickeln
 
@@ -108,6 +108,8 @@ npm run app                     # startet die App
 Die gepackte App verwendet ausschließlich das mitgelieferte osmium unter `resources/bin/<plattform>-<arch>/`. Fehlt es, fordert die App zur Neuinstallation auf. In der Entwicklung sucht die App zuerst über `OSMIUM_PATH`, dann in `/opt/homebrew/bin` und `/usr/local/bin` und zuletzt im Suchpfad.
 
 Die Regionen liegen im Datenordner der App (macOS: `~/Library/Application Support/absperrplanung/regionen/`). Die App löscht nur installierte Regionen, deren Ordner direkt in diesem Ordner liegen. Beim Aktualisieren gilt die Region als aktuell, wenn die gültige Sequenznummer des Servers mit der installierten übereinstimmt. Meldet der Server einen ungültigen oder älteren Stand, zeigt die App einen Fehler an.
+
+Auszug, Umriss, Zellen, Übersicht, Suchindex und Metadaten neuer Kartenstände liegen zusammen unter `generationen/` im Ordner der Region. Ein fehlgeschlagener Bau lässt den bisherigen Stand verfügbar. Sobald der neue Stand aktiv ist, entfernt die App die abgelösten PBF-Auszüge. Die fertigen älteren Kartenpakete bleiben vorläufig erhalten. Für eine Offline-Wiederherstellung die Planungsdatei und die Regionsordner mit den benötigten Ständen sichern und bei geschlossener App zurückkopieren. „Löschen“ entfernt die ganze Region mit ihren Ständen. Einzelheiten stehen in [ADR-0011 (Kartengenerationen und Wiederanlauf)](docs/adr/0011-kartengenerationen-und-wiederanlauf.md).
 
 Beim Laden eines Auszugs prüft die App die von Geofabrik angegebene MD5-Summe. Fehlt sie, endet der Vorgang mit einer Fehlermeldung. Für einen Auszug gelten 64 GiB und sechs Stunden, für eine tägliche Änderung 256 MiB komprimiert, 2 GiB entpackt und 30 Minuten. Eine Weiterleitung verlängert die Frist nicht. Die App berücksichtigt den freien Platz am Ziel und lässt beim Schreiben der Downloads 256 MiB frei. Der anschließende Paketbau braucht zusätzlichen Platz.
 
@@ -143,7 +145,7 @@ macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0
 ### Tests
 
 ```bash
-npm test                        # Dichtheit (768 Fälle), Planung von Hand, Markierungen, Koordinaten, Gitter, Zeilenformat, Lader, Suche, Regionsoperationen, Übertragungsgrenzen und App-Dateien
+npm test                        # Rechenkern, Regionspakete, Wiederanlauf, Übertragungsgrenzen und App-Dateien
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs
@@ -210,6 +212,7 @@ Mit Verschiebung 0 entspricht das Ergebnis genau den Schnittpunkten der Wege mit
 - `electron/preload.cjs` Schnittstelle `window.absperr` zwischen Oberfläche und Hauptprozess
 - `electron/regions.mjs` Regionen: Verzeichnis, Laden, Aktualisieren, Löschen, Zellen, Suche, Abdeckung
 - `electron/region-operations.mjs` prüft den Regionsstand, das Löschziel und die Auswahl von osmium
+- `electron/region-generations.mjs` schaltet vollständige Generationen frei, findet frühere Stände und räumt abgebrochene Builds auf
 - `electron/worker.mjs` Hintergrundprozess für osmium und den Aufbau
 - `tools/region-build.mjs` baut das Regionspaket aus einem Auszug
 - `src/regionformat.js` Zeilenformat der Zellen
