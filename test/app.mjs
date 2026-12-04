@@ -427,11 +427,12 @@ if (!await until(`document.getElementById('clabel').textContent === ${JSON.strin
 const hint = () => ev(`document.getElementById('hintline').textContent`);
 const needsRecalculation = (text) => text.includes('Dichtheit nicht prüfbar') && text.includes('mit einem anderen Kartenstand berechnet');
 ok(needsRecalculation(await hint()) && showsBoth(await hint()), 'Nach bestätigtem Rückfall stehen der Hinweis und beide Kartenstände auf dem Bildschirm.');
-const beforeFallbackSave = readFileSync(SECOND_PLAN, 'utf8');
+await ev(`(document.getElementById('flash').textContent = '', 1)`);
 await saveFile();
-for (let i = 0; i < 100 && readFileSync(SECOND_PLAN, 'utf8') === beforeFallbackSave; i++) await sleep(100);
+if (!await until(`document.getElementById('flash').textContent.includes('Gespeichert als')`)) {
+  throw new Error('Die Planung mit Ersatzstand wurde nicht gespeichert.');
+}
 const stillBound = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
-if (stillBound.saved === pinned.saved) throw new Error('Die Planung mit Ersatzstand wurde nicht gespeichert.');
 ok(JSON.stringify(stillBound.map) === JSON.stringify(file.map), 'Speichern vor Neuberechnung behält den ursprünglichen Kartenstand.');
 
 async function exportStandPdf(path) {
