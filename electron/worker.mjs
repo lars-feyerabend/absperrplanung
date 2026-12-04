@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { buildRegion } from '../tools/region-build.mjs';
 import { parsePoly } from '../src/coverage.js';
 import { cellDirectory, cellPath, readCell, readPackedText, PACKED_LIMIT } from './region-package.mjs';
-import { syncFile } from './region-generations.mjs';
+import { extractDigest, syncFile } from './region-generations.mjs';
 
 const run = promisify(execFile);
 const port = process.parentPort;
@@ -34,7 +34,7 @@ export async function buildGeneration({ dir, osmium, name }, onProgress = () => 
     syncFile(path);
   }
   for (const path of [pbf, outline, join(out, 'meta.json')]) syncFile(path);
-  return meta.source;
+  return { ...meta.source, sha256: await extractDigest(pbf, meta.source) };
 }
 
 export async function applyChanges({ osmium, headers, pbf, changes, out }) {

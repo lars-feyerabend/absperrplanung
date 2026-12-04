@@ -225,7 +225,7 @@ canvas.place{cursor:crosshair}
 .ptools{display:flex;align-items:center;gap:2px;margin:6px -6px 0}
 .sidehead[hidden]+.sidebody{padding-top:8px}
 .ptools .grow{flex:1}
-.hintline p{margin:8px 0 0;padding:7px 10px;border-radius:var(--r);background:var(--sunk);font-size:13px;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.hintline p{overflow-wrap:anywhere;margin:8px 0 0;padding:7px 10px;border-radius:var(--r);background:var(--sunk);font-size:13px;display:flex;align-items:center;gap:8px;justify-content:space-between}
 .hintline p.warn{background:color-mix(in srgb,var(--warn) 9%,transparent)}
 .hintline .btn{flex:none}
 .posts,.marks{list-style:none;margin:0;padding:0}

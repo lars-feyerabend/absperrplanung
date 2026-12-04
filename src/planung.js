@@ -3,7 +3,7 @@
 // Die Planung kommt nie in den Browser-Speicher (ADR-0006); sie lebt im Speicher oder in einer Datei,
 // die der Nutzer selbst wählt.
 
-import { validMapRef } from './regionformat.js';
+import { mapStand } from './regionformat.js';
 
 export const FORMAT = 2;
 // Vorläufig bis zur fachlichen Erprobung. Das Druckbudget gilt auch mit Handkarten.
@@ -109,15 +109,15 @@ function readPosts(raw) {
   return posts;
 }
 
-/** Liest eine gespeicherte Planung. Wirft einen Fehler mit verständlicher Meldung, wenn die Datei nicht passt. */
 function readMap(raw) {
-  const refs = list(raw, PLAN_LIMITS.regions, 'Kartengenerationen');
-  if (!refs.length || !refs.every(validMapRef) || new Set(refs.map((ref) => ref.id)).size !== refs.length) {
-    throw new Error('Die Planung enthält ungültige Kartengenerationen.');
+  const refs = list(raw, PLAN_LIMITS.regions, 'Kartenstände').map(mapStand);
+  if (!refs.length || !refs.every(Boolean) || new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+    throw new Error('Die Planung enthält ungültige Kartenstände.');
   }
-  return refs.map(({ id, generation }) => ({ id, generation }));
+  return refs;
 }
 
+/** Liest eine gespeicherte Planung. Wirft einen Fehler mit verständlicher Meldung, wenn die Datei nicht passt. */
 export function parse(text) {
   let j;
   try { j = JSON.parse(text); } catch { throw new Error('Die Datei ist keine Planung der Absperrplanung.'); }

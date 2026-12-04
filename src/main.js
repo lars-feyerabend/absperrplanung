@@ -8,6 +8,7 @@ import { renderMap, paletteFromCSS, DETAIL_MIN } from './render.js';
 import { toGoogle, toUTMREF, parseCoords } from './coords.js';
 import { openPrintWindow } from './print.js';
 import { projection } from './osm.js';
+import { mapStand } from './regionformat.js';
 import { loadAreaFromRegions, cellsInBox, buildCell, mergeCells, R_WAYS } from './region.js';
 import { initRegions, DE } from './regions-ui.js';
 import { initOptions } from './ui/optionen.js';
@@ -52,7 +53,7 @@ const opts = () => ({ tol: S.tol, merge: S.merge, minPer: S.minPer, bt: S.bt });
 let ui = 'leer', searching = false, folded = false;
 // Die Planung selbst. basis hält die Einstellungen fest, mit denen die Posten berechnet wurden; weichen die
 // aktuellen davon ab, meldet die Hinweiszeile das. edited wird gesetzt, sobald Posten von Hand geändert sind.
-const pl = { radius: 300, posts: [], marks: [], basis: null, planned: false, edited: false, dirty: false };
+const pl = { radius: 300, posts: [], marks: [], basis: null, priorStand: null, planned: false, edited: false, dirty: false };
 let fileName = null; // Name der geöffneten oder gespeicherten Datei, nur solange die App läuft
 const settingsKey = () => JSON.stringify({ ...opts(), cats: CATS.map((c) => [c.id, c.on, c.per]), r: pl.radius });
 const stale = () => !!pl.basis && pl.posts.length > 0 && pl.basis !== settingsKey();
@@ -68,8 +69,13 @@ function setPhase(next, preparedSeal) {
 function checkSeal() {
   Object.assign(st, planSeal(ui === 'planen' ? st.net : null, pl.posts, pl.radius, S.tol, S.bt));
 }
-function planSeal(net, posts, radius, tol, bt, issue = st.mapIssue) {
+const STAND_WARNING = 'Die Planung wurde mit einem anderen Kartenstand berechnet. Bitte neu berechnen.';
+function planSeal(net, posts, radius, tol, bt, issue = st.mapIssue, priorStand = pl.priorStand) {
   const result = net ? (issue ? { unchecked: true, reason: issue } : seal(net, posts, radius, tol, { bt })) : null;
+  if (result && priorStand) {
+    result.unchecked = true;
+    result.reason = [STAND_WARNING, result.reason].filter(Boolean).join(' ');
+  }
   // Bei einer Lücke erreicht die Flutung von innen die halbe Karte. Blau bleibt auf die Linie begrenzt.
   const line = posts.reduce((d, p) => Math.max(d, Math.hypot(p.x, p.y)), radius + tol) + 20;
   return { seal: result, sealGeo: result && !result.unchecked ? { inside: segCoords(net, result.inside, line), leak: segCoords(net, result.leak, Infinity) } : null };
@@ -95,7 +101,7 @@ function freeDesc(p, data) {
   for (const a of data.addr) { const d = Math.hypot(a.x - p.x, a.y - p.y); if (d < bd && a.street) { bd = d; best = a; } }
   return { text: best ? `Bei ${best.street} ${best.hn}` : `Freier Punkt, UTMREF ${toUTMREF(p.lat, p.lon, 4)}`, kinds: 'freier Posten, sperrt keinen Weg', shift: '' };
 }
-function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, planned: false, edited: false }); setDirty(false); }
+function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, priorStand: null, planned: false, edited: false }); setDirty(false); }
 
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
@@ -104,6 +110,20 @@ const dateOf = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : 'unbekannt'
 function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : 'Noch keine Kartendaten'; }
 function regionNames(regions) {
   return regions.map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
+}
+function standText(stand) {
+  return stand.sha256 ? `${stand.id} (SHA-256 ${stand.sha256})`
+    : `${stand.id} (Sequenz ${stand.sequence}, ${stand.timestamp.replace('.000Z', 'Z')})`;
+}
+function currentStandText(regions) {
+  return regions.map((r) => {
+    const stand = mapStand(r);
+    return stand ? standText(stand) : `${r.name} (Stand ${dateOf(r.timestamp)}, Kennung unbekannt)`;
+  }).join(' · ');
+}
+function standComparison(prior, regions) {
+  return [`Gespeicherter Kartenstand ${prior.map.map(standText).join(' · ')}`,
+    `Vorhandener Kartenstand ${currentStandText(regions)}`];
 }
 function nearestAddress(data, max = 60) {
   let best = null, bd = max;
@@ -265,7 +285,7 @@ function recalc() {
   if (pl.edited && !confirm('„Neu berechnen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
   record();
   pl.posts = decorate(plan(st.net, pl.radius, opts()).posts, 'berechnet');
-  pl.basis = settingsKey(); pl.edited = false; st.sel = -1; hideInfo();
+  pl.basis = settingsKey(); pl.priorStand = null; pl.edited = false; st.sel = -1; hideInfo();
   checkSeal(); renderSide(); draw();
 }
 function planHints() {
@@ -273,6 +293,7 @@ function planHints() {
   if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
   if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
   if (sl?.unchecked) h.push({ text: `Dichtheit nicht prüfbar. ${sl.reason}`, warn: true });
+  if (pl.priorStand) for (const text of standComparison(pl.priorStand, st.mapRegions)) h.push({ text });
   if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
   return h;
 }
@@ -567,10 +588,10 @@ document.addEventListener('keydown', (e) => {
 let tool = 'select';
 const DRAW = new Set(['linie', 'pfeil', 'flaeche', 'rechteck', 'kreis', 'text', 'zeichen']);
 const hist = createHistory();
-function snapshot() { return { radius: pl.radius, basis: pl.basis, edited: pl.edited, marks: pl.marks, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
+function snapshot() { return { radius: pl.radius, basis: pl.basis, priorStand: pl.priorStand, edited: pl.edited, marks: pl.marks, posts: st.net ? toPlanPosts(pl.posts, st.net, st.data.proj) : [] }; }
 function restore(sn) {
   setDirty(true);
-  Object.assign(pl, { radius: sn.radius, basis: sn.basis, edited: sn.edited, marks: sn.marks || [] }); st.msel = -1; draft = null;
+  Object.assign(pl, { radius: sn.radius, basis: sn.basis, priorStand: sn.priorStand, edited: sn.edited, marks: sn.marks || [] }); st.msel = -1; draft = null;
   pl.posts = numberPosts(decorate(fromPlanPosts(sn.posts, st.net, st.data.proj, { minPer: S.minPer, R: sn.radius })));
   st.sel = -1; hideInfo(); checkSeal(); renderSide(); draw();
 }
@@ -660,10 +681,11 @@ $('go-manual').onclick = () => {
   setPhase('planen'); fit();
 };
 $('take').onclick = () => {
+  if (st.mapIssue) return;
   if (pl.edited && !confirm('„Radius übernehmen“ ersetzt alle Posten, auch die von Hand gesetzten oder verschobenen. Die Markierungen bleiben. Fortfahren?')) return;
   if (pl.planned) record();
   pl.radius = S.r; pl.posts = st.preview.map((p) => ({ ...p, origin: 'berechnet', id: newId('p') }));
-  pl.basis = settingsKey(); pl.planned = true; pl.edited = false; setDirty(true);
+  pl.basis = settingsKey(); pl.priorStand = null; pl.planned = true; pl.edited = false; setDirty(true);
   setPhase('planen');
 };
 $('backplan').onclick = () => { setPhase('planen'); autoFit(); };
@@ -720,6 +742,7 @@ function startPrint() {
   openPrintWindow({
     savePdf: API?.savePdf,
     posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: st.seal?.open, reason: st.seal?.reason,
+    mapComparison: pl.priorStand ? standComparison(pl.priorStand, st.mapRegions) : [],
     daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
     gridFor: S.grid ? (v, w, h) => gridLines(proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
     prepare: async (box) => { await loadSymbols(); return printData(box, detail, base); },
@@ -941,7 +964,7 @@ function finishCandidate(accepted = false) {
   if (candidate) API.finishOpen(candidate.id, accepted);
   candidate = null;
   $('pendingfile').hidden = true;
-  $('pendingfile').querySelector('button').onclick = null;
+  for (const id of ['pendingregions', 'pendinguse', 'pendingwait']) $(id).onclick = null;
 }
 function setDirty(v) { revision++; pl.dirty = !!v; API?.setDirty(pl.dirty); updateTitle(); }
 function updateTitle() {
@@ -957,9 +980,11 @@ function requestSave(as) {
 }
 async function savePlanUI(as) {
   if (!API || ui !== 'planen' || !st.net) { flash('Gespeichert wird eine Planung; dafür zuerst einen Ort wählen und planen.'); return; }
-  const regs = st.mapRegions.map((r) => ({ region: r.name, stand: r.timestamp || null }));
+  const stands = st.mapRegions.map(mapStand);
+  const map = pl.priorStand?.map ?? (stands.every(Boolean) ? stands : undefined);
+  const daten = pl.priorStand?.daten ?? st.mapRegions.map((r) => ({ region: r.name, stand: r.timestamp || null }));
   const text = serialize({ center, radius: pl.radius, phase: 'planen', posts: toPlanPosts(pl.posts, st.net, st.data.proj), marks: pl.marks },
-    currentSettings(), regs, st.mapRefs);
+    currentSettings(), daten, map);
   const savedRevision = revision;
   savingPlan = true;
   try {
@@ -985,22 +1010,47 @@ async function openPlanUI() {
   } catch (e) { finishCandidate(); throw e; }
   await tryCandidate();
 }
-async function tryCandidate() {
+function waitForCandidate(text, missing, offer) {
+  $('pendingmessage').textContent = text;
+  $('pendingregions').onclick = () => regionsUI.open({ select: missing?.id });
+  $('pendinguse').hidden = $('pendingwait').hidden = !offer;
+  $('pendinguse').onclick = offer?.use || null;
+  $('pendingwait').onclick = offer?.wait || null;
+  $('pendingfile').hidden = false; updateTitle();
+  if (welcome.open) welcome.close();
+}
+async function tryCandidate(accepted = null) {
   const next = candidate;
   if (!next) return;
   let waiting = false;
   try {
     const { lat, lon } = next.plan.center;
-    const area = await loadCenterArea(lat, lon, next.map);
+    let area = await loadCenterArea(lat, lon, next.map);
     if (candidate !== next) return;
-    if (area.outside || area.unavailable) {
-      const note = $('pendingfile'), missing = area.missing;
-      const waitFor = area.unavailable || next.map ? 'den gespeicherten Kartenstand' : missing ? 'die Region „' + missing.name + '“' : 'Kartendaten';
-      note.querySelector('span').textContent = `„${next.name}“ wartet auf ${waitFor}.`;
-      note.querySelector('button').onclick = () => regionsUI.open({ select: missing?.id });
-      note.hidden = false; updateTitle(); waiting = true;
-      if (welcome.open) welcome.close();
+    const priorStand = area.unavailable ? { map: next.map, daten: next.daten } : null;
+    if (priorStand) area = await loadCenterArea(lat, lon);
+    if (candidate !== next) return;
+    if (area.outside) {
+      const waitFor = area.missing ? 'die Region „' + area.missing.name + '“' : 'Kartendaten für diesen Umkreis';
+      waiting = true;
+      waitForCandidate(`„${next.name}“ wartet auf ${waitFor}.`, area.missing);
       return;
+    }
+    if (priorStand) {
+      // Zustimmung gilt für die angezeigte Auswahl. Nach einem Regionswechsel wird sie neu angeboten.
+      const offered = JSON.stringify(area.mapRefs);
+      if (offered !== accepted) {
+        const waitingText = `„${next.name}“ wartet auf den gespeicherten Kartenstand.`;
+        const compare = standComparison(priorStand, area.mapRegions).join('. ');
+        const offer = next.declined === offered ? null : {
+          use: () => runFileTask(() => { if (candidate === next) return tryCandidate(offered); }),
+          wait: () => { next.declined = offered; waitForCandidate(waitingText); },
+        };
+        waiting = true;
+        waitForCandidate(offer ? `Für „${next.name}“ fehlt der gespeicherte Kartenstand. ${compare}.` : waitingText,
+          null, offer);
+        return;
+      }
     }
     const { plan, settings } = next;
     if (pl.dirty && !confirm('Die Planung hat ungespeicherte Änderungen. Verwerfen und eine andere öffnen?')) return;
@@ -1012,7 +1062,7 @@ async function tryCandidate() {
       applySettings(defaults);
       if (settings) applySettings(settings);
       posts = numberPosts(decorate(fromPlanPosts(plan.posts, area.net, area.data.proj, { minPer: S.minPer, R: plan.radius }), null, area));
-      preparedSeal = planSeal(area.net, posts, plan.radius, S.tol, S.bt, area.mapIssue);
+      preparedSeal = planSeal(area.net, posts, plan.radius, S.tol, S.bt, area.mapIssue, priorStand);
     } catch (e) {
       applySettings(previous);
       throw e;
@@ -1022,7 +1072,7 @@ async function tryCandidate() {
     ++st.loadSeq; documentVersion++;
     center = plan.center;
     Object.assign(st, area, { proj: area.data.proj, preview: [], cuts: 0, curve: null, best: null, loading: false, msel: -1 });
-    Object.assign(pl, { radius: plan.radius, marks: plan.marks, posts, planned: true, edited: posts.some((p) => p.origin === 'hand'), basis: null, dirty: false });
+    Object.assign(pl, { radius: plan.radius, marks: plan.marks, posts, priorStand, planned: true, edited: posts.some((p) => p.origin === 'hand'), basis: null, dirty: false });
     fileName = next.name;
     hist.clear(); searching = false; drag = null; setTool('select'); setPlacing(false);
     $('clabel').textContent = center.label; $('csub').textContent = center.sub;

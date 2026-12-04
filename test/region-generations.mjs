@@ -5,19 +5,21 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
-import { activeGeneration, activeGenerations, discardUnfinishedGenerations, findGeneration, publishGeneration } from '../electron/region-generations.mjs';
+import { activeGeneration, activeGenerations, discardUnfinishedGenerations, extractDigest, findGeneration, findMapStand, publishGeneration } from '../electron/region-generations.mjs';
 import { cellDirectory, cellPath, readRegionCells } from '../electron/region-package.mjs';
 import { removeInstalledRegion } from '../electron/region-operations.mjs';
 import { completeCoverage, coverage, parsePoly } from '../src/coverage.js';
-import { FORMAT_VERSION } from '../src/regionformat.js';
+import { FORMAT_VERSION, mapStand } from '../src/regionformat.js';
 
 const root = fs.mkdtempSync(join(tmpdir(), 'absperr-generation-'));
 const id = 'aachen', dir = join(root, id), folder = join(dir, 'generationen'), key = '1268_102';
+const extract = (target) => join(target, 'auszug.osm.pbf');
+const replication = { sequence: 37, timestamp: '2026-11-15T21:24:11Z' };
 const fixtureCell = (target) => cellPath(join(target, 'paket'), key);
 const write = (target, version, withDirectory = true) => {
   const data = brotliCompressSync(version);
   fs.mkdirSync(join(target, 'paket', 'cells'), { recursive: true });
-  fs.writeFileSync(join(target, 'auszug.osm.pbf'), version);
+  fs.writeFileSync(extract(target), version);
   fs.writeFileSync(join(target, 'region.poly'), version);
   fs.writeFileSync(join(target, 'paket', 'search.json.br'), version);
   fs.writeFileSync(join(target, 'paket', 'overview.json.br'), version);
@@ -29,19 +31,32 @@ const write = (target, version, withDirectory = true) => {
 };
 const active = () => activeGenerations(root)[0];
 const read = (entry, keys = [key]) => readRegionCells([{ ...entry, packageDir: join(entry.dir, 'paket'), directory: cellDirectory(entry) }], keys);
-const assertTogether = async (entry, version) => {
+const assertTogether = async (entry, version, hasExtract = true) => {
   assert.equal(entry.region.name, version);
   assert.equal(entry.meta.version, version);
-  for (const relative of ['auszug.osm.pbf', 'region.poly', 'paket/search.json.br', 'paket/overview.json.br']) {
+  assert.equal(fs.existsSync(extract(entry.dir)), hasExtract);
+  if (hasExtract) assert.equal(fs.readFileSync(extract(entry.dir), 'utf8'), version);
+  for (const relative of ['region.poly', 'paket/search.json.br', 'paket/overview.json.br']) {
     assert.equal(fs.readFileSync(join(entry.dir, relative), 'utf8'), version);
   }
   assert.deepEqual(await read(entry), { packs: [{ texts: { [key]: version } }], issue: '' });
 };
 
 try {
-  const old = write(dir, 'Alt', false);
+  const old = { ...write(dir, 'Alt', false), ...replication };
   fs.writeFileSync(join(dir, 'region.json'), JSON.stringify(old));
   const legacy = active().region;
+  const fromLegacy = mapStand(legacy);
+  assert.deepEqual(fromLegacy, { id, sequence: 37, timestamp: '2026-11-15T21:24:11.000Z' });
+  assert.equal(findMapStand(root, fromLegacy).region.generation, legacy.generation);
+  assert.equal(mapStand({ id, sequence: 37 }), null);
+  assert.equal(mapStand({ id, ...replication, sequence: 0 }), null);
+  assert.equal(findMapStand(root, { ...fromLegacy, timestamp: '2026-11-16T21:24:11Z' }), null);
+  assert.equal(findMapStand(root, { ...fromLegacy, id: 'andere-region' }), null);
+  assert.equal(await extractDigest(join(dir, 'nicht-vorhanden'), replication), undefined);
+  const digest = await extractDigest(extract(dir), {});
+  assert.equal(digest, createHash('sha256').update('Alt').digest('hex'));
+  assert.deepEqual(mapStand({ id, sha256: digest }), { id, sha256: digest });
   assert.deepEqual(await read(active(), ['1268_103']), { packs: [{ texts: {} }], issue: '' });
 
   await assert.rejects(publishGeneration(root, id, async (stage) => {
@@ -52,9 +67,12 @@ try {
   assert.deepEqual(fs.readdirSync(folder), []);
   await assertTogether(active(), 'Alt');
 
-  const first = await publishGeneration(root, id, (stage) => write(stage, 'Erste Generation'));
+  const first = await publishGeneration(root, id, (stage) => ({
+    ...write(stage, 'Erste Generation'), sequence: 38, timestamp: '2026-11-16T21:24:11Z',
+  }));
   await assertTogether(active(), 'Erste Generation');
-  await assertTogether(findGeneration(root, legacy), 'Alt');
+  await assertTogether(findGeneration(root, legacy), 'Alt', false);
+  assert.equal(findMapStand(root, fromLegacy).region.generation, legacy.generation);
 
   const full = () => { throw Object.assign(new Error('Datenträger voll'), { code: 'ENOSPC' }); };
   for (const method of ['writeFileSync', 'fsyncSync', 'renameSync']) {
@@ -78,7 +96,10 @@ try {
   await assertTogether(active(), 'Erste Generation');
   discardUnfinishedGenerations(root);
   assert.deepEqual(fs.readdirSync(folder), [first.generation]);
-  const second = await publishGeneration(root, id, (stage) => write(stage, 'Zweite Generation'));
+  const second = await publishGeneration(root, id, (stage) => ({
+    ...write(stage, 'Zweite Generation'), sequence: first.sequence, timestamp: '2026-11-16T22:24:11+01:00',
+  }));
+  assert.equal(findMapStand(root, mapStand(first)).region.generation, second.generation);
   const restarted = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import { activeGenerations, findGeneration } from ${JSON.stringify(storage)};
     const root = process.argv[1], pinned = JSON.parse(process.argv[2]);
@@ -87,7 +108,30 @@ try {
   assert.equal(restarted.status, 0, restarted.stderr.toString());
   assert.deepEqual(JSON.parse(restarted.stdout), [second, first]);
   await assertTogether(active(), 'Zweite Generation');
-  await assertTogether(findGeneration(root, first), 'Erste Generation');
+  await assertTogether(findGeneration(root, first), 'Erste Generation', false);
+
+  const actual = active();
+  const cannotUnlink = { ...fs, unlinkSync() { throw Object.assign(new Error('Datei ist belegt'), { code: 'EBUSY' }); } };
+  const fromExtract = async (stage) => {
+    const region = write(stage, 'Auszug ohne Replikationsdaten');
+    return { ...region, sha256: await extractDigest(extract(stage), {}) };
+  };
+  const withDigest = await publishGeneration(root, id, fromExtract, cannotUnlink);
+  assert.equal(active().region.generation, withDigest.generation);
+  assert.equal(fs.existsSync(extract(actual.dir)), true);
+  assert.equal(findMapStand(root, mapStand(withDigest)).region.generation, withDigest.generation);
+  discardUnfinishedGenerations(root);
+  await assertTogether(findGeneration(root, second), 'Zweite Generation', false);
+  await assertTogether(active(), 'Auszug ohne Replikationsdaten');
+
+  const anotherRoot = fs.mkdtempSync(join(tmpdir(), 'absperr-andere-installation-'));
+  try {
+    const reimport = await publishGeneration(anotherRoot, id, fromExtract);
+    assert.deepEqual(mapStand(reimport), mapStand(withDigest));
+    assert.notEqual(reimport.generation, withDigest.generation);
+    assert.equal(findMapStand(anotherRoot, mapStand(withDigest)).region.generation, reimport.generation);
+    assert.equal(findMapStand(anotherRoot, mapStand(first)), null);
+  } finally { fs.rmSync(anotherRoot, { recursive: true, force: true }); }
 
   const current = active();
   assert.deepEqual(await read(current, ['1268_103']), { packs: [{ texts: {} }], issue: '' });
@@ -121,4 +165,4 @@ assert.deepEqual(inspect([[left], [rect(0.002, -0.02, 0.02, 0.02)], [rect(0, 0.0
   { covered: false, interior: true }); // Lücke zwischen vier Regionen.
 assert.ok(inspect([[outer, rect(0.001, 0.003, 0.00101, 0.02, true)]]).outside.length); // Schmale Lücke bis zum Rand.
 assert.throws(() => parsePoly('Aachen\n1\n6 50\n6 51\n7 51\nEND\nEND\n', { strict: true }), /Regionsumriss/);
-console.log('Kartengenerationen: Abbruch, voller Datenträger, Neustart, feste Kartenstände, fehlende Zellen und Innenlöcher geprüft.');
+console.log('Kartengenerationen: Abbruch, voller Datenträger, Neustart, ortsunabhängige Kartenstände, abgelöste Auszüge, fehlende Zellen und Innenlöcher geprüft.');

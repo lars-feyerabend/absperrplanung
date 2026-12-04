@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync, copyFileSync } from 'node:fs';
 import { get } from 'node:https';
 import { cellDirectory, cellPath, readRegionCells, readPackedText, PACKED_LIMIT } from './region-package.mjs';
-import { activeGeneration, activeGenerations, discardUnfinishedGenerations, findGeneration, publishGeneration } from './region-generations.mjs';
+import { activeGeneration, activeGenerations, discardUnfinishedGenerations, findGeneration, findMapStand, publishGeneration } from './region-generations.mjs';
 import { createRegionTransfer, GEOFABRIK_HOST, LIMIT, verifyPbf } from './region-transfer.mjs';
 import { networkLog } from './network-log.mjs';
 import { prepareIndex, search as searchIndex } from '../src/search.js';
@@ -75,10 +75,10 @@ function outline({ dir }) {
   return cache.polys.get(dir);
 }
 
-function entries(refs) {
+function entries(refs, find = findGeneration) {
   if (refs === undefined) return activeGenerations(root());
   if (!Array.isArray(refs) || !refs.length || refs.length > PLAN_LIMITS.regions) return null;
-  const result = refs.map((ref) => findGeneration(root(), ref));
+  const dir = root(), result = refs.map((ref) => find(dir, ref));
   return result.every(Boolean) && new Set(result.map(({ region }) => region.id)).size === result.length ? result : null;
 }
 
@@ -112,7 +112,7 @@ export function search(q, near) {
 
 /** Abdeckung und Zellen stammen aus derselben Auswahl, auch wenn während des Lesens ein Update fertig wird. */
 export async function area(lat, lon, refs) {
-  const snapshot = entries(refs);
+  const snapshot = entries(refs, findMapStand);
   if (!snapshot) return { unavailable: true };
   const r = R_WAYS + R_MARGIN;
   const dy = r / 111320, dx = dy / Math.cos(lat * Math.PI / 180);
@@ -208,7 +208,7 @@ export function install(id, onProgress) {
       verifyPbf(md5, await transfer.text(p.urls.pbf + '.md5', LIMIT.checksum));
       await transfer.file(p.urls.poly, join(dir, 'region.poly'), LIMIT.polygon);
       const source = await work({ cmd: 'build', dir, osmium, name: p.name }, onProgress);
-      return { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: source.sequence, timestamp: source.timestamp, installed: new Date().toISOString() };
+      return { id, name: p.name, parent: p.parent, updates: p.urls.updates, sequence: source.sequence, timestamp: source.timestamp, sha256: source.sha256, installed: new Date().toISOString() };
     });
   });
 }
@@ -242,7 +242,7 @@ export function update(id, onProgress) {
         throw new Error('Der gebaute Auszug passt nicht zum gemeldeten Kartenstand.');
       }
       return { id, name: region.name, parent: region.parent, updates: region.updates, installed: region.installed,
-        sequence: remote, timestamp, updated: new Date().toISOString() };
+        sequence: remote, timestamp, sha256: source.sha256, updated: new Date().toISOString() };
     });
   });
 }
@@ -267,7 +267,7 @@ export function importFile(pbf, onProgress, { updates = null } = {}) {
       copyFileSync(polyFile, join(dir, 'region.poly'));
       copyFileSync(pbf, join(dir, 'auszug.osm.pbf'));
       const source = await work({ cmd: 'build', dir, osmium, name }, onProgress);
-      return { id, name, updates: updates || source.base_url || null, sequence: source.sequence, timestamp: source.timestamp, installed: new Date().toISOString() };
+      return { id, name, updates: updates || source.base_url || null, sequence: source.sequence, timestamp: source.timestamp, sha256: source.sha256, installed: new Date().toISOString() };
     });
   });
 }

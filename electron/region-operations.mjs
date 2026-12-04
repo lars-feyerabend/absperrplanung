@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
-export function validSequence(sequence) {
-  return Number.isSafeInteger(sequence) && sequence > 0;
-}
+import { validSequence } from '../src/regionformat.js';
+
+export { validSequence };
 
 export function readReplicationState(local, state) {
   const fields = [...state.matchAll(/^[ \t]*sequenceNumber[ \t]*=([^\r\n]*)$/gm)];

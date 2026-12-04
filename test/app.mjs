@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cellsAround } from '../src/region.js';
+import { mapStand } from '../src/regionformat.js';
 import { regionFolderName } from '../electron/region-operations.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,12 +33,13 @@ writeFileSync(join(userData, 'regionen', 'geofabrik-index.json'), JSON.stringify
 const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-'));
 const PLANFILE = join(planDir, 'A.absperrplanung'), SECOND_PLAN = join(planDir, 'B.absperrplanung');
 const pdfA = join(planDir, 'A.pdf'), pdfB = join(planDir, 'B.pdf'), pdfAgain = join(planDir, 'A2.pdf');
+const pdfFallback = join(planDir, 'Vergleich.pdf'), pdfRecalculated = join(planDir, 'Neuberechnung.pdf');
 const closeWarning = join(planDir, 'schliesswarnung');
 const electron = createRequire(import.meta.url)('electron');
 const app = spawn(electron, [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], {
   stdio: 'ignore',
   env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE, ABSPERR_TEST_OPENFILE: SECOND_PLAN,
-    ABSPERR_TEST_PDFFILES: JSON.stringify([pdfB, pdfA, pdfAgain]), ABSPERR_TEST_CLOSE_WARNING: closeWarning },
+    ABSPERR_TEST_PDFFILES: JSON.stringify([pdfB, pdfA, pdfAgain, pdfFallback, pdfRecalculated]), ABSPERR_TEST_CLOSE_WARNING: closeWarning },
 });
 // Die App immer beenden, auch wenn der Test abbricht
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
@@ -207,8 +209,9 @@ ok(gridOn && await ev(`document.getElementById('m-grid').getAttribute('aria-chec
 await ev(`(document.getElementById('savebtn').click(), 1)`); await until(`document.getElementById('flash').textContent.includes('Gespeichert')`);
 const file = existsSync(PLANFILE) ? JSON.parse(readFileSync(PLANFILE, 'utf8')) : null;
 ok(file && file.app === 'absperrplanung' && file.posts.length === nPosts && file.marks.length === 2, `Planung gespeichert: ${file ? `${file.posts.length} Posten, ${file.marks.length} Markierungen` : 'keine Datei'}`);
-ok(file?.format === 2 && file.map.some(({ id, generation }) => id === region.id && generation === region.generation),
-  'Die Planungsdatei enthält die Kennung der verwendeten Kartengeneration.');
+const firstStand = mapStand(region);
+ok(file?.format === 2 && file.map.some((stand) => JSON.stringify(stand) === JSON.stringify(firstStand)),
+  'Die Planungsdatei enthält den aus den Kartendaten gebildeten Kartenstand.');
 await ev(`(document.querySelectorAll('#marks li')[0].click(), 1)`); await key('Delete', 'Delete', 46); await sleep(200);
 ok((await ev('document.title')).startsWith('•'), `Ungespeicherte Änderung im Fenstertitel: ${await ev('document.title')}`);
 const invalid = 'Diese Datei enthält keine Planung.';
@@ -384,14 +387,80 @@ ok(await until(`document.getElementById('clabel').textContent === 'Fehlende Kart
   && (await sumText()).includes('Dichtheit nicht prüfbar')
   && await ev(`document.getElementById('hintline').textContent.includes('erwartete Kartenzelle')`), 'Eine erwartete fehlende Zelle erscheint als Prüfbedarf.');
 
-// Der Test löscht nur die Region im eigenen temporären Datenordner.
-ok(await ev(`window.absperr.remove(${JSON.stringify(region.id)})`), 'Installierte Region über die App gelöscht.');
+// Die Tests löschen nur Regionen im eigenen temporären Datenordner.
+const removeTestRegion = () => ev(`window.absperr.remove(${JSON.stringify(region.id)})`);
+ok(await removeTestRegion(), 'Installierte Region über die App gelöscht.');
 ok((await ev('window.absperr.regions()')).length === 0 &&
-  !existsSync(join(userData, 'regionen', region.id.replace(/[^a-z0-9_-]/gi, '_'))),
+  !existsSync(join(userData, 'regionen', regionFolderName(region.id))),
   'Nach dem Löschen fehlt die Region im Bestand und auf der Platte.');
+const fallbackLabel = 'Planung für einen anderen Kartenstand';
+const waitLabel = 'Planung nach erneutem Übernehmen';
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...pinned, center: { ...pinned.center, label: waitLabel } }));
 await openFile();
-ok(await until(`!document.getElementById('pendingfile').hidden`) && await ev(`document.getElementById('pendingfile').textContent.includes('gespeicherten Kartenstand')`),
-  'Nach dem Löschen wartet die Datei auf ihren ursprünglichen Kartenstand.');
+const offerVisible = `!document.getElementById('pendingfile').hidden && !document.getElementById('pendinguse').hidden`;
+if (!await until(`!document.getElementById('pendingfile').hidden`)) throw new Error('Die Planung müsste auf Kartendaten warten.');
+ok(!await ev(offerVisible), 'Fehlt die Gebietsabdeckung, wartet die Datei auf Kartendaten.');
+const dialogCount = dialogs.length;
+const reimported = await ev(`await window.absperr.importFile(${JSON.stringify(PBF)})`);
+ok(reimported.generation !== region.generation && JSON.stringify(mapStand(reimported)) === JSON.stringify(firstStand)
+  && await until(`document.getElementById('clabel').textContent === ${JSON.stringify(waitLabel)}`)
+  && (await sumText()).includes('alle Zugänge gesperrt') && !await ev(offerVisible) && dialogs.length === dialogCount,
+  'Nach Löschen und erneutem Übernehmen desselben Auszugs öffnet die Datei gebunden und ohne Rückfrage.');
+
+await removeTestRegion();
+writeFileSync(SECOND_PLAN, JSON.stringify({ ...pinned, center: { ...pinned.center, label: fallbackLabel } }));
+await openFile();
+const available = await ev(`await window.absperr.importFile(${JSON.stringify(replacement)})`);
+const currentStand = mapStand(available);
+const identityLabel = (stand) => stand.sha256 || `Sequenz ${stand.sequence}`;
+const originals = identityLabel(firstStand), current = identityLabel(currentStand);
+const showsBoth = (text) => ['Gespeicherter Kartenstand', 'Vorhandener Kartenstand', originals, current].every((part) => text.includes(part));
+if (!await until(offerVisible)) throw new Error('Das Angebot für einen anderen Kartenstand fehlt.');
+ok(showsBoth(await ev(`document.getElementById('pendingmessage').textContent`)), 'Das Angebot nennt den gespeicherten und den vorhandenen Kartenstand.');
+await ev(`(document.getElementById('pendingwait').click(), 1)`);
+ok(await ev(`!document.getElementById('pendingfile').hidden && document.getElementById('pendinguse').hidden && document.getElementById('clabel').textContent === ${JSON.stringify(waitLabel)}`),
+  'Wer auf den gespeicherten Stand wartet, behält die bisherige Planung.');
+await openFile();
+if (!await until(offerVisible)) throw new Error('Das erneute Angebot fehlt.');
+await ev(`(document.getElementById('pendinguse').click(), 1)`);
+if (!await until(`document.getElementById('clabel').textContent === ${JSON.stringify(fallbackLabel)}`)) throw new Error('Die Planung mit Ersatzstand fehlt.');
+const hint = () => ev(`document.getElementById('hintline').textContent`);
+const needsRecalculation = (text) => text.includes('Dichtheit nicht prüfbar') && text.includes('mit einem anderen Kartenstand berechnet');
+ok(needsRecalculation(await hint()) && showsBoth(await hint()), 'Nach bestätigtem Rückfall stehen der Hinweis und beide Kartenstände auf dem Bildschirm.');
+const beforeFallbackSave = readFileSync(SECOND_PLAN, 'utf8');
+await saveFile();
+for (let i = 0; i < 100 && readFileSync(SECOND_PLAN, 'utf8') === beforeFallbackSave; i++) await sleep(100);
+const stillBound = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
+if (stillBound.saved === pinned.saved) throw new Error('Die Planung mit Ersatzstand wurde nicht gespeichert.');
+ok(JSON.stringify(stillBound.map) === JSON.stringify(file.map), 'Speichern vor Neuberechnung behält den ursprünglichen Kartenstand.');
+
+async function exportStandPdf(path) {
+  await ev(`(document.getElementById('print').click(), document.getElementById('printgo').click(), 1)`);
+  const preview = await connectPreview();
+  await preview.pev(`(document.getElementById('dopdf').click(), 1)`);
+  for (let i = 0; i < 300 && (!existsSync(path) || await preview.pev(`document.getElementById('dopdf').disabled`)); i++) await sleep(100);
+  const text = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+  const closed = new Promise((resolve) => preview.pw.addEventListener('close', resolve, { once: true }));
+  void preview.pev('window.close()');
+  await Promise.race([closed, sleep(5000)]);
+  if (preview.pw.readyState !== WebSocket.CLOSED) throw new Error('Die Druckvorschau ist noch offen.');
+  return text;
+}
+const comparisonPdf = await exportStandPdf(pdfFallback);
+ok(needsRecalculation(comparisonPdf) && showsBoth(comparisonPdf), 'Das PDF nennt den Prüfhinweis und beide Kartenstände.');
+
+await ev(`(document.getElementById('recalc').click(), 1)`);
+const reassessed = `!document.getElementById('hintline').textContent.includes('mit einem anderen Kartenstand berechnet')`;
+ok(await until(reassessed), 'Neuberechnen beendet den Hinweis auf den abweichenden Kartenstand.');
+await ev(`(document.getElementById('undo').click(), 1)`);
+ok(needsRecalculation(await hint()) && showsBoth(await hint()), 'Rückgängig stellt die alte Bindung samt Prüfhinweis wieder her.');
+await ev(`(document.getElementById('redo').click(), 1)`);
+await saveFile();
+if (!await until(`!document.title.startsWith('•')`)) throw new Error('Die Neuberechnung wurde nicht gespeichert.');
+const recalculated = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
+const afterPdf = await exportStandPdf(pdfRecalculated);
+ok(JSON.stringify(recalculated.map) === JSON.stringify([currentStand]) && !needsRecalculation(afterPdf) && !showsBoth(afterPdf),
+  'Nach Neuberechnung ist die Datei an den vorhandenen Stand gebunden, und das neue PDF enthält keinen Standvergleich mehr.');
 
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur lokale Verbindungen
 clearInterval(sampler); sample();

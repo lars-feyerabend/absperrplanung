@@ -19,12 +19,13 @@ const OPTS = { tol: 25, merge: 5, minPer: 2, bt: false };
 
 // Das Dateiformat erhält die Reihenfolge der Kartenstände. Frühere Dateien bleiben lesbar.
 {
-  const first = { id: 'aachen', generation: '0000000000000001-38ec6ddd-d014-44bf-bb7f-ab3abc99e888' };
-  const second = { id: 'koeln-regbez', generation: 'legacy-' + 'a'.repeat(64) };
+  const first = { id: 'aachen', sequence: 80, timestamp: '2026-11-15T00:00:00.000Z' };
+  const second = { id: 'koeln-regbez', sha256: 'a'.repeat(64) };
   assert.deepEqual(parse(serialize(emptyPlan(), OPTS, [], [first, second])).map, [first, second]);
   assert.equal(parse(serialize(emptyPlan(), OPTS)).map, undefined);
-  for (const refs of [[], [first, first], [{ ...first, generation: '../paket' }], [{ ...second, id: '' }]]) {
-    assert.throws(() => parse(serialize(emptyPlan(), OPTS, [], refs)), /Kartengenerationen/);
+  for (const refs of [[], [first, first], [{ ...first, timestamp: 'morgen' }], [{ ...second, sha256: 'abc' }],
+    [{ ...second, id: '' }], [{ id: 'aachen', generation: '0000000000000001-38ec6ddd-d014-44bf-bb7f-ab3abc99e888' }]]) {
+    assert.throws(() => parse(serialize(emptyPlan(), OPTS, [], refs)), /Kartenstände/);
   }
 }
 

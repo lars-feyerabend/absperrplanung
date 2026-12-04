@@ -2,9 +2,10 @@
 import * as fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { GENERATION_ID, LEGACY_GENERATION_ID, validMapRef } from '../src/regionformat.js';
+import { GENERATION_ID, LEGACY_GENERATION_ID, mapStand, replicationTimestamp, validGenerationRef } from '../src/regionformat.js';
 import { readJSON, regionFolderName } from './region-operations.mjs';
 
+const EXTRACT = 'auszug.osm.pbf';
 const STAGE = /^\.neu-[a-f0-9-]{36}$/;
 const generationsDir = (dir) => join(dir, 'generationen');
 
@@ -41,7 +42,7 @@ export function activeGenerations(root, disk = fs) {
 }
 
 export function findGeneration(root, ref, disk = fs) {
-  if (!validMapRef(ref)) return null;
+  if (!validGenerationRef(ref)) return null;
   const dir = join(root, regionFolderName(ref.id));
   if (!disk.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return null;
   let entry;
@@ -54,6 +55,45 @@ export function findGeneration(root, ref, disk = fs) {
     entry = readGeneration(path, ref.generation, disk);
   }
   return entry?.region.id === ref.id && entry.region.generation === ref.generation ? entry : null;
+}
+
+/** Findet den neuesten vollständigen Paketordner mit dem gewünschten Datenstand. */
+export function findMapStand(root, ref, disk = fs) {
+  const wanted = mapStand(ref);
+  if (!wanted) return null;
+  const dir = join(root, regionFolderName(wanted.id)), folder = generationsDir(dir);
+  if (!disk.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return null;
+
+  const matches = (entry) => {
+    const candidate = mapStand(entry?.region);
+    return candidate?.id === wanted.id && candidate.sequence === wanted.sequence &&
+      candidate.timestamp === wanted.timestamp && candidate.sha256 === wanted.sha256;
+  };
+  if (disk.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const generation of generationNames(dir, disk).reverse()) {
+      const entry = readGeneration(join(folder, generation), generation, disk);
+      if (matches(entry)) return entry;
+    }
+  }
+  const legacy = readGeneration(dir, null, disk);
+  return matches(legacy) ? legacy : null;
+}
+
+/** Liest einen Auszug ohne vollständigen Replikationsstand stückweise. */
+export async function extractDigest(pbf, source) {
+  if (replicationTimestamp(source)) return undefined;
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(pbf)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+function discardSupersededExtracts(dir, generations, active, disk) {
+  const folder = generationsDir(dir);
+  // Beim Wiederanlauf kann auch ein unvollständig wiederhergestellter Stand vorliegen.
+  if (!disk.existsSync(join(folder, active, EXTRACT))) return;
+  for (const target of [dir, ...generations.filter((name) => name !== active).map((name) => join(folder, name))]) {
+    try { disk.unlinkSync(join(target, EXTRACT)); } catch { /* Beim nächsten Start erneut versuchen. */ }
+  }
 }
 
 export function syncFile(file, disk = fs) {
@@ -77,7 +117,7 @@ export async function publishGeneration(root, id, prepare, disk = fs) {
   }
   const old = activeGeneration(dir, disk);
   if (old && old.region.id !== id) throw new Error('Der Ordner gehört zu einer anderen Region.');
-  const last = generationNames(dir, disk).at(-1);
+  const generations = generationNames(dir, disk), last = generations.at(-1);
   const ordinal = Number(last?.slice(0, 16) || 0) + 1;
   if (!Number.isSafeInteger(ordinal)) throw new Error('Die Region hat zu viele Generationen.');
   const uuid = randomUUID(), generation = String(ordinal).padStart(16, '0') + '-' + uuid;
@@ -97,6 +137,7 @@ export async function publishGeneration(root, id, prepare, disk = fs) {
     syncDirectory(join(root, '..'), disk);
     disk.renameSync(stage, join(folder, generation));
     syncDirectory(folder, disk);
+    discardSupersededExtracts(dir, generations, generation, disk);
     return { ...region, generation };
   } finally {
     // Bei einem ursprünglichen Fehler bleibt eine nicht löschbare Baustelle für den nächsten Start liegen.
@@ -106,10 +147,12 @@ export async function publishGeneration(root, id, prepare, disk = fs) {
 
 export function discardUnfinishedGenerations(root, disk = fs) {
   for (const name of directories(root, disk)) {
-    const dir = generationsDir(join(root, name));
-    if (!disk.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
-    for (const entry of directories(dir, disk)) if (STAGE.test(entry)) {
-      try { disk.rmSync(join(dir, entry), { recursive: true, force: true }); } catch { /* unsichtbar lassen */ }
+    const dir = join(root, name), folder = generationsDir(dir);
+    if (!disk.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const entry of directories(folder, disk)) if (STAGE.test(entry)) {
+      try { disk.rmSync(join(folder, entry), { recursive: true, force: true }); } catch { /* unsichtbar lassen */ }
     }
+    const generations = generationNames(dir, disk), active = generations.at(-1);
+    if (active && readGeneration(join(folder, active), active, disk)) discardSupersededExtracts(dir, generations, active, disk);
   }
 }
