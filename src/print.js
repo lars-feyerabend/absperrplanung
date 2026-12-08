@@ -68,7 +68,6 @@ table.list tr { break-inside: avoid; page-break-inside: avoid; }
 .qleg .row img { width: 12mm; height: 6mm; object-fit: contain; }
 .qleg .row.z img { height: 8mm; }
 .qleg small { color: #4A5263; }
-.map-stands { overflow-wrap: anywhere; }
 .warnbox { border: .5mm solid #B00020; color: #B00020; border-radius: 1.5mm; padding: 1.5mm 2.5mm; font-weight: 600; margin: 2mm 0; }
 .qleg .src { margin-top: auto; color: #4A5263; font-size: 7.6pt; line-height: 1.3; }
 /* Druckbereich A4 hochkant: 297 mm minus 2 x 12 mm Rand = 273 mm; 1 mm Luft gegen Rundung der Druck-Engines */
@@ -144,7 +143,7 @@ function swatch(m, gray, symbolImage) {
 }
 
 /**
- * Öffnet das Druckfenster. o: { posts, center, R, tol, withMaps, gray, open, reason, daten, mapComparison, marks (projiziert),
+ * Öffnet das Druckfenster. o: { posts, center, R, tol, withMaps, gray, open, reason, daten, marks (projiziert),
  *   symbolImage(id), gridFor(view, W, H), prepare(box) → Promise mit Kartendaten und optionalem Prüfhinweis }
  * Das Fenster öffnet sofort, damit es nicht als ungefragtes Fenster gilt; die Bilder entstehen danach.
  */
@@ -245,7 +244,6 @@ export function openPrintWindow(o) {
   <h1>Postenliste Absperrung</h1>
   <p class="sub">${esc(center.label)}${center.sub ? ', ' + esc(center.sub) : ''}. Mittelpunkt ${cLL}, UTMREF ${toUTMREF(center.lat, center.lon)}. Erstellt am ${date}.</p>
   ${warn ? `<div class="warnbox">${warn}</div>` : ''}
-  ${(o.mapComparison || []).map((text) => `<p class="map-stands">${esc(text)}</p>`).join('')}
   <div class="meta">
     <div><b>${fmt(R)} m</b><span>Sperrradius</span></div>
     <div><b>± ${fmt(tol)} m</b><span>Verschiebung zulässig</span></div>
