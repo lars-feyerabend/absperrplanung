@@ -42,7 +42,7 @@ tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vend
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
 .github/workflows/nativ-abgleich.yml schlägt neuere native Veröffentlichungen per Pull Request vor und startet einen Release-Probelauf.
 fonts/                  Inter und IBM Plex Mono, lokal (SIL OFL 1.1)
-test/release-smoke.mjs  prüft das fertige Paket mit seinem osmium und der Aachener Testregion unter test/fixtures/.
+test/release-smoke.mjs  prüft das fertige Paket mit seinem osmium und der Aachener Testregion unter test/fixtures/, einschließlich Freischalten einer Kartengeneration und Startbereinigung.
 test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von außen (test/app.mjs); Bildzeit der Karte (test/karte-tempo.mjs)
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory, nur lokal und von Git ausgeschlossen (siehe unten)
