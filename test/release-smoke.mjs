@@ -2,13 +2,15 @@
 // Aufruf mit Node 22: node test/release-smoke.mjs <Programm> <osmium aus demselben Paket>
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { buildRegion } from '../tools/region-build.mjs';
+import { publishGeneration } from '../electron/region-generations.mjs';
+import { buildGeneration } from '../electron/worker.mjs';
 
 const [exe, osmium] = process.argv.slice(2).map(p => resolve(p));
 assert.ok(exe && osmium && existsSync(exe) && existsSync(osmium), 'Programm und osmium aus dem Paket angeben.');
@@ -73,13 +75,40 @@ async function connect(target) {
 }
 
 try {
-  const region = join(profile, 'regionen', 'aachen');
+  // Bestand wie in den Versionen 1.0.x: Auszug, Umriss und Paket liegen direkt im Ordner der Region.
+  const regions = join(profile, 'regionen'), region = join(regions, 'aachen');
+  const extract = dir => join(dir, 'auszug.osm.pbf');
+  const fill = dir => {
+    copyFileSync(fixture('aachen.osm.pbf'), extract(dir));
+    copyFileSync(fixture('aachen.poly'), join(dir, 'region.poly'));
+  };
   mkdirSync(region, { recursive: true });
-  copyFileSync(fixture('aachen.osm.pbf'), join(region, 'auszug.osm.pbf'));
-  copyFileSync(fixture('aachen.poly'), join(region, 'region.poly'));
-  console.log('Bereite Aachen auf mit', osmium);
-  await buildRegion({ pbf: join(region, 'auszug.osm.pbf'), out: join(region, 'paket'), name: 'Aachen', osmium });
+  fill(region);
+  console.log('Bereite Aachen im alten Layout auf mit', osmium);
+  await buildGeneration({ dir: region, osmium, name: 'Aachen' });
   writeFileSync(join(region, 'region.json'), JSON.stringify({ id: 'aachen', name: 'Aachen' }));
+
+  // Darüber eine neue Generation wie bei einer Aktualisierung nach dem Wechsel auf das neue Layout. Das Paket bietet
+  // ohne Netz keinen Weg dorthin; deshalb laufen derselbe Bau und dieselbe Freischaltung hier im Node des Tests,
+  // auf demselben Betriebssystem und Dateisystem. Fehler beim Entfernen bleiben dort still, daher die Prüfungen danach.
+  console.log('Schalte eine neue Generation frei');
+  const published = await publishGeneration(regions, 'aachen', async stage => {
+    fill(stage);
+    const source = await buildGeneration({ dir: stage, osmium, name: 'Aachen' });
+    return { id: 'aachen', name: 'Aachen', sequence: source.sequence, timestamp: source.timestamp, sha256: source.sha256, installed: new Date().toISOString() };
+  });
+  const generation = join(region, 'generationen', published.generation);
+  assert.ok(existsSync(join(generation, 'paket', 'meta.json')), 'Das Paket der neuen Generation fehlt.');
+  assert.ok(existsSync(extract(generation)), 'Der Auszug der neuen Generation fehlt.');
+  assert.ok(!existsSync(extract(region)), 'Der abgelöste Auszug im alten Layout wurde nicht entfernt.');
+  assert.ok(existsSync(join(region, 'paket', 'meta.json')), 'Das alte Paket muss lesbar bleiben.');
+
+  // Reste eines unterbrochenen Laufs, die die App beim Start selbst entfernen muss.
+  const stage = join(region, 'generationen', '.neu-' + randomUUID());
+  mkdirSync(join(stage, 'paket'), { recursive: true });
+  copyFileSync(fixture('aachen.osm.pbf'), extract(stage));
+  copyFileSync(fixture('aachen.osm.pbf'), extract(region));
+  assert.ok(existsSync(stage) && existsSync(extract(region)), 'Die Reste für die Startbereinigung fehlen.');
 
   app = spawn(exe, ['--remote-debugging-port=0', '--user-data-dir=' + profile], { stdio: ['ignore', 'inherit', 'pipe'] });
   stopped = once(app, 'close');
@@ -96,7 +125,11 @@ try {
   const until = expression => waitFor(expression, () => evaluate(expression));
   await until("document.getElementById('regbtn')?.textContent.includes('(1)')");
   assert.deepEqual(await evaluate('window.absperr.info()'), { dev: false, version });
-  assert.deepEqual(await evaluate('window.absperr.regions().then(rs => rs.map(r => r.id))'), ['aachen']);
+  assert.deepEqual(await evaluate('window.absperr.regions().then(rs => rs.map(r => [r.id, r.generation]))'), [['aachen', published.generation]]);
+  assert.ok(!existsSync(stage), 'Die App hat die unfertige Generation beim Start nicht entfernt.');
+  assert.ok(!existsSync(extract(region)), 'Die App hat den abgelösten Auszug beim Start nicht entfernt.');
+  assert.ok(existsSync(extract(generation)), 'Die App hat den Auszug der aktiven Generation entfernt.');
+  console.log('Generation', published.generation, 'aktiv, Reste beim Start entfernt.');
   const hits = await evaluate("window.absperr.search('Eckenerstraße 52 Aachen')");
   assert.equal(hits[0]?.label, 'Eckenerstraße 52');
   console.log(main.url, 'Version', version, 'gefunden:', hits[0].label);

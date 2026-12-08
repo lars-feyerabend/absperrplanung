@@ -12,9 +12,10 @@ on:
         description: 'Auch DMG, NSIS-Installer und AppImage mit der App prüfen'
         type: boolean
         default: false
-  # Auch reine Updates einer GitHub Action durch Dependabot bekommen den Linux-Rauchtest.
+  # Auch reine Updates einer GitHub Action durch Dependabot bekommen den Linux-Rauchtest, ebenso Änderungen an dem Code,
+  # mit dem der Rauchtest die Region baut und freischaltet.
   pull_request:
-    paths: ['.github/workflows/**', 'tools/build-osmium.sh', 'package.json', 'package-lock.json', 'test/release-smoke.mjs', 'test/fixtures/**']
+    paths: ['.github/workflows/**', 'tools/build-osmium.sh', 'package.json', 'package-lock.json', 'test/release-smoke.mjs', 'test/fixtures/**', 'tools/region-build.mjs', 'electron/worker.mjs', 'electron/region-generations.mjs']
 
 permissions:
   contents: read
