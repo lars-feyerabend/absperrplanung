@@ -33,13 +33,13 @@ writeFileSync(join(userData, 'regionen', 'geofabrik-index.json'), JSON.stringify
 const planDir = mkdtempSync(join(tmpdir(), 'absperr-plan-'));
 const PLANFILE = join(planDir, 'A.absperrplanung'), SECOND_PLAN = join(planDir, 'B.absperrplanung');
 const pdfA = join(planDir, 'A.pdf'), pdfB = join(planDir, 'B.pdf'), pdfAgain = join(planDir, 'A2.pdf');
-const pdfFallback = join(planDir, 'Vergleich.pdf'), pdfRecalculated = join(planDir, 'Neuberechnung.pdf');
+const pdfFallback = join(planDir, 'Vergleich.pdf'), pdfKept = join(planDir, 'Behalten.pdf'), pdfRecalculated = join(planDir, 'Neuberechnung.pdf');
 const closeWarning = join(planDir, 'schliesswarnung');
 const electron = createRequire(import.meta.url)('electron');
 const app = spawn(electron, [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], {
   stdio: 'ignore',
   env: { ...process.env, ABSPERR_TEST_PLANFILE: PLANFILE, ABSPERR_TEST_OPENFILE: SECOND_PLAN,
-    ABSPERR_TEST_PDFFILES: JSON.stringify([pdfB, pdfA, pdfAgain, pdfFallback, pdfRecalculated]), ABSPERR_TEST_CLOSE_WARNING: closeWarning },
+    ABSPERR_TEST_PDFFILES: JSON.stringify([pdfB, pdfA, pdfAgain, pdfFallback, pdfKept, pdfRecalculated]), ABSPERR_TEST_CLOSE_WARNING: closeWarning },
 });
 // Die App immer beenden, auch wenn der Test abbricht
 const cleanup = () => { try { app.kill(); } catch { /* schon beendet */ } };
@@ -454,6 +454,30 @@ const comparisonPdf = await exportStandPdf(pdfFallback);
 const paperWarning = 'Dichtheit nicht prüfbar. Die Planung beruht auf einem anderen Kartenstand und wurde nicht neu berechnet.';
 ok(comparisonPdf.split(paperWarning).length > 2 && !comparisonPdf.includes('Gespeichert:') && !comparisonPdf.includes('Bitte neu berechnen'),
   'Das PDF trägt den Prüfhinweis auf jedem Blatt und keinen Vergleich der Kartenstände.');
+
+// Posten behalten (Maintainer, 08.12.2026): Die Posten bleiben, die Planung gilt für den vorhandenen Kartenstand, und
+// die Dichtheitsprüfung zeigt ihr Ergebnis auf diesem Stand.
+const hintButtons = () => ev(`[...document.querySelectorAll('#hintline button')].map((b) => b.textContent)`);
+const fallbackButtons = await hintButtons();
+ok(fallbackButtons.includes('Neu berechnen') && fallbackButtons.includes('Posten behalten und prüfen'),
+  'Die Warnzeile bietet „Neu berechnen“ und „Posten behalten und prüfen“ an.');
+await ev(`([...document.querySelectorAll('#hintline button')].find((b) => b.textContent === 'Posten behalten und prüfen').click(), 1)`);
+const kept = `!document.getElementById('hintline').textContent.includes('mit einem anderen Kartenstand berechnet')`;
+ok(await until(kept) && !(await sumText()).includes('Dichtheit nicht prüfbar'),
+  'Posten behalten beendet den Standhinweis und zeigt das Ergebnis der Dichtheitsprüfung.');
+await ev(`(document.getElementById('flash').textContent = '', 1)`);
+await saveFile();
+if (!await until(`document.getElementById('flash').textContent.includes('Gespeichert als')`)) {
+  throw new Error('Die Planung mit behaltenen Posten wurde nicht gespeichert.');
+}
+const keptFile = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
+ok(JSON.stringify(keptFile.map) === JSON.stringify([currentStand]) && keptFile.posts.length > 0
+  && JSON.stringify(keptFile.posts) === JSON.stringify(stillBound.posts),
+  'Nach „Posten behalten“ trägt die Datei den vorhandenen Kartenstand und dieselben Posten.');
+const keptPdf = await exportStandPdf(pdfKept);
+ok(!keptPdf.includes('beruht auf einem anderen Kartenstand'), 'Das PDF nach „Posten behalten“ trägt keinen Standhinweis.');
+await ev(`(document.getElementById('undo').click(), 1)`);
+ok(needsRecalculation(await hint()) && showsBoth(await hint()), 'Rückgängig stellt nach „Posten behalten“ den Standhinweis wieder her.');
 
 await ev(`(document.getElementById('recalc').click(), 1)`);
 const reassessed = `!document.getElementById('hintline').textContent.includes('mit einem anderen Kartenstand berechnet')`;
