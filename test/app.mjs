@@ -412,9 +412,12 @@ writeFileSync(SECOND_PLAN, JSON.stringify({ ...pinned, center: { ...pinned.cente
 await openFile();
 const available = await ev(`await window.absperr.importFile(${JSON.stringify(replacement)})`);
 const currentStand = mapStand(available);
-const identityLabel = (stand) => stand.sha256 || `Sequenz ${stand.sequence}`;
-const originals = identityLabel(firstStand), current = identityLabel(currentStand);
-const showsBoth = (text) => ['Gespeicherter Kartenstand', 'Vorhandener Kartenstand', originals, current].every((part) => text.includes(part));
+// Der Vergleich nennt Region und Datum mit Uhrzeit, ohne Sequenz und SHA-256 (Maintainer, 08.12.2026).
+const STAND_TIME = { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
+const standLine = (r, stand) => `${r.name}, Stand ${r.timestamp ? new Date(r.timestamp).toLocaleString('de-DE', STAND_TIME) : 'unbekannt'}`
+  + (stand?.sha256 ? ' (eigener Auszug)' : '');
+const savedLine = `Gespeichert: ${standLine(region, firstStand)}`, presentLine = `Vorhanden: ${standLine(available, currentStand)}`;
+const showsBoth = (text) => text.includes(savedLine) && text.includes(presentLine) && !/Sequenz|SHA-256/.test(text);
 if (!await until(offerVisible)) throw new Error('Das Angebot für einen anderen Kartenstand fehlt.');
 ok(showsBoth(await ev(`document.getElementById('pendingmessage').textContent`)), 'Das Angebot nennt den gespeicherten und den vorhandenen Kartenstand.');
 await ev(`(document.getElementById('pendingwait').click(), 1)`);
@@ -448,7 +451,9 @@ async function exportStandPdf(path) {
   return text;
 }
 const comparisonPdf = await exportStandPdf(pdfFallback);
-ok(needsRecalculation(comparisonPdf) && showsBoth(comparisonPdf), 'Das PDF nennt den Prüfhinweis und beide Kartenstände.');
+const paperWarning = 'Dichtheit nicht prüfbar. Die Planung beruht auf einem anderen Kartenstand und wurde nicht neu berechnet.';
+ok(comparisonPdf.split(paperWarning).length > 2 && !comparisonPdf.includes('Gespeichert:') && !comparisonPdf.includes('Bitte neu berechnen'),
+  'Das PDF trägt den Prüfhinweis auf jedem Blatt und keinen Vergleich der Kartenstände.');
 
 await ev(`(document.getElementById('recalc').click(), 1)`);
 const reassessed = `!document.getElementById('hintline').textContent.includes('mit einem anderen Kartenstand berechnet')`;
@@ -460,8 +465,8 @@ await saveFile();
 if (!await until(`!document.title.startsWith('•')`)) throw new Error('Die Neuberechnung wurde nicht gespeichert.');
 const recalculated = JSON.parse(readFileSync(SECOND_PLAN, 'utf8'));
 const afterPdf = await exportStandPdf(pdfRecalculated);
-ok(JSON.stringify(recalculated.map) === JSON.stringify([currentStand]) && !needsRecalculation(afterPdf) && !showsBoth(afterPdf),
-  'Nach Neuberechnung ist die Datei an den vorhandenen Stand gebunden, und das neue PDF enthält keinen Standvergleich mehr.');
+ok(JSON.stringify(recalculated.map) === JSON.stringify([currentStand]) && !afterPdf.includes('beruht auf einem anderen Kartenstand'),
+  'Nach Neuberechnung ist die Datei an den vorhandenen Stand gebunden, und das neue PDF trägt keinen Hinweis auf den anderen Kartenstand mehr.');
 
 // Netz: Die Oberfläche hat nichts versucht, und auf Systemebene gab es nur lokale Verbindungen
 clearInterval(sampler); sample();

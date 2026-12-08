@@ -2,7 +2,7 @@
 
 **Status** Veröffentlichung und Planungsbindung umgesetzt. Aufbewahrung älterer Pakete und Umgang mit Paketen ohne Zellverzeichnis offen.
 
-**Datum** 04.12.2026
+**Datum** 04.12.2026, Nachtrag 08.12.2026
 
 **Entschieden von** Der Maintainer hat am 4. Dezember 2026 festgelegt, wie der Datenstand gebildet wird und wie die App beim Öffnen einer Datei mit einem fehlenden Stand verfährt.
 
@@ -33,3 +33,13 @@ Ein Abbruch vor der Veröffentlichung lässt den vorherigen Stand verfügbar. Er
 Die fertigen älteren Pakete bleiben vorläufig erhalten und belegen weiter Speicherplatz. Die Aufbewahrungsdauer ist offen. Der Umgang mit alten Paketen ohne Zellverzeichnis ist ebenfalls offen. Sie behalten ihr bisheriges Leseverhalten. Bei einem Altbestand ohne bestimmbaren Datenstand bleibt eine daraus gespeicherte Planung wie eine ältere Planungsdatei ohne feste Bindung lesbar.
 
 Für den Offline-Wiederanlauf werden die Planungsdateien und die Regionsordner mit den benötigten Kartenständen gesichert. Bei geschlossener App werden die Regionsordner in `regionen/` zurückkopiert. Derselbe ursprüngliche Auszug kann den passenden Stand auch durch einen erneuten Bau bereitstellen. Das ausdrückliche Löschen einer Region entfernt alle ihre Pakete.
+
+## Nachtrag 08.12.2026: Anzeige der Kartenstände nach einem Rückfall
+
+Der Maintainer hat am 8. Dezember 2026 entschieden, dass den Vergleich der Kartenstände nur die planende Person am Rechner lesen muss, nicht die Einsatzkräfte auf Papier. Der Satz „Bildschirm und PDF nennen beide Stände“ im Abschnitt „Datenstand einer Planung“ gilt deshalb nur noch für den Bildschirm.
+
+Auf dem Bildschirm nennen das Angebot beim Öffnen und die Hinweise im Seitenbereich beide Stände in Klartext: „Gespeichert:“ und „Vorhanden:“, jeweils mit Regionsname und Datum mit Uhrzeit in Ortszeit, etwa „Regierungsbezirk Köln, Stand 28.11.2026, 22:20“. Replikationssequenz und SHA-256-Summe bleiben in der Planungsdatei. Ein Stand ohne Zeitpunkt erscheint als „Stand unbekannt“, ein über die SHA-256-Summe erkannter Stand mit dem Zusatz „(eigener Auszug)“. Die Statuszeile zeigt den vorhandenen Stand in derselben Form.
+
+Auf Papier steht kein Vergleich. Der Warnkasten auf jedem Blatt lautet bis zur Neuberechnung „Dichtheit nicht prüfbar. Die Planung beruht auf einem anderen Kartenstand und wurde nicht neu berechnet.“ Die Aufforderung „Bitte neu berechnen“ bleibt dem Bildschirm vorbehalten, weil sich auf Papier nicht neu berechnen lässt.
+
+Die Datum-Zeit-Gruppe des THW (TThhmmMMMJJ, etwa 081106dez26) gilt nach Festlegung des Maintainers nur für einsatzbezogene Zeitangaben. Der Kartenstand gehört nicht dazu.

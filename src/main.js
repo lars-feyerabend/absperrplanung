@@ -70,10 +70,13 @@ function checkSeal() {
   Object.assign(st, planSeal(ui === 'planen' ? st.net : null, pl.posts, pl.radius, S.tol, S.bt));
 }
 const STAND_WARNING = 'Die Planung wurde mit einem anderen Kartenstand berechnet. Bitte neu berechnen.';
+// Auf Papier lässt sich nicht neu berechnen; dort steht nur, was für die Planung gilt.
+const STAND_WARNING_PAPER = 'Die Planung beruht auf einem anderen Kartenstand und wurde nicht neu berechnet.';
 function planSeal(net, posts, radius, tol, bt, issue = st.mapIssue, priorStand = pl.priorStand) {
   const result = net ? (issue ? { unchecked: true, reason: issue } : seal(net, posts, radius, tol, { bt })) : null;
   if (result && priorStand) {
     result.unchecked = true;
+    result.paperReason = [STAND_WARNING_PAPER, result.reason].filter(Boolean).join(' ');
     result.reason = [STAND_WARNING, result.reason].filter(Boolean).join(' ');
   }
   // Bei einer Lücke erreicht die Flutung von innen die halbe Karte. Blau bleibt auf die Linie begrenzt.
@@ -106,24 +109,32 @@ function resetPlan() { Object.assign(pl, { posts: [], marks: [], basis: null, pr
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
 
 // ---------- Laden aus den Regionspaketen ----------
-const dateOf = (t) => (t ? new Date(t).toLocaleDateString('de-DE') : 'unbekannt');
+// Der Kartenstand steht als gewöhnliches Datum mit Uhrzeit in Ortszeit. Die Datum-Zeit-Gruppe des THW
+// (TThhmmMMMJJ) bleibt einsatzbezogenen Zeitangaben vorbehalten (Maintainer, 08.12.2026).
+const STAND_TIME = { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
+const dateOf = (t) => {
+  const time = t ? Date.parse(t) : NaN;
+  return Number.isFinite(time) ? new Date(time).toLocaleString('de-DE', STAND_TIME) : 'unbekannt';
+};
 function showSource(text) { $('datasrc').textContent = text ? 'Kartendaten: ' + text : 'Noch keine Kartendaten'; }
+const standLabel = (name, timestamp) => `${name}, Stand ${dateOf(timestamp)}`;
 function regionNames(regions) {
-  return regions.map((r) => `${r.name}, Stand ${dateOf(r.timestamp)}`).join('; ');
+  return regions.map((r) => standLabel(r.name, r.timestamp)).join('; ');
 }
-function standText(stand) {
-  return stand.sha256 ? `${stand.id} (SHA-256 ${stand.sha256})`
-    : `${stand.id} (Sequenz ${stand.sequence}, ${stand.timestamp.replace('.000Z', 'Z')})`;
+// Den Vergleich liest die planende Person am Rechner (Maintainer, 08.12.2026). Sequenz und SHA-256 bleiben in der
+// Datei; ein über die SHA-256-Summe erkannter Stand stammt aus einem übernommenen Auszug ohne Replikationsangaben.
+const ownExtract = (stand) => (stand?.sha256 ? ' (eigener Auszug)' : '');
+function priorStandText({ map, daten = [] }) {
+  // Namen und Zeitpunkte stehen in „daten“ in derselben Reihenfolge wie die Kartenstände in „map“.
+  const named = daten.length === map.length;
+  return map.map((stand, i) => standLabel((named && daten[i].region) || stand.id,
+    stand.timestamp || (named ? daten[i].stand : null)) + ownExtract(stand)).join('; ');
 }
 function currentStandText(regions) {
-  return regions.map((r) => {
-    const stand = mapStand(r);
-    return stand ? standText(stand) : `${r.name} (Stand ${dateOf(r.timestamp)}, Kennung unbekannt)`;
-  }).join(' · ');
+  return regions.map((r) => standLabel(r.name, r.timestamp) + ownExtract(mapStand(r))).join('; ');
 }
 function standComparison(prior, regions) {
-  return [`Gespeicherter Kartenstand ${prior.map.map(standText).join(' · ')}`,
-    `Vorhandener Kartenstand ${currentStandText(regions)}`];
+  return [`Gespeichert: ${priorStandText(prior)}`, `Vorhanden: ${currentStandText(regions)}`];
 }
 function nearestAddress(data, max = 60) {
   let best = null, bd = max;
@@ -741,8 +752,8 @@ function startPrint() {
   const gray = !!S.printGray, detail = st.details, base = st.data, proj = st.proj;
   openPrintWindow({
     savePdf: API?.savePdf,
-    posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: st.seal?.open, reason: st.seal?.reason,
-    mapComparison: pl.priorStand ? standComparison(pl.priorStand, st.mapRegions) : [],
+    posts: pl.posts, center, R: pl.radius, tol: S.tol, withMaps: S.withMaps, gray, open: st.seal?.open,
+    reason: st.seal?.paperReason || st.seal?.reason,
     daten: $('datasrc').textContent.replace(/^Kartendaten: /, ''), marks: projMarks(), symbolImage: (id) => symbolImage(id, gray), entrances: pl.posts.length ? st.seal?.entrances : null,
     gridFor: S.grid ? (v, w, h) => gridLines(proj, [v.cx - w / 2 / v.s, v.cy - h / 2 / v.s, v.cx + w / 2 / v.s, v.cy + h / 2 / v.s], v.s, 90) : null,
     prepare: async (box) => { await loadSymbols(); return printData(box, detail, base); },
