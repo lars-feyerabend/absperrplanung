@@ -52,13 +52,20 @@ export function renderPostList(ul, posts, sel, onSelect, empty, onDelete) {
   });
 }
 
-/** Hinweiszeile: eine Zeile je Hinweis, wahlweise mit Knopf ({ text, warn, action: { label, fn } }). */
+/** Hinweiszeile: eine Zeile je Hinweis, wahlweise mit Knöpfen ({ text, warn, action | actions: [{ label, fn, disabled }] }). */
 export function renderHints(el, items) {
   el.innerHTML = '';
   items.forEach((h) => {
     const p = document.createElement('p'); if (h.warn) p.className = 'warn';
     p.textContent = h.text;
-    if (h.action) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = h.action.label; b.onclick = h.action.fn; p.append(' ', b); }
+    const actions = h.actions || (h.action ? [h.action] : []);
+    // Mehrere Knöpfe passen nicht neben den Text; sie rücken unter ihn, statt ihn auf Buchstabenbreite zu drücken.
+    if (actions.length > 1) p.classList.add('stack');
+    for (const a of actions) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = a.label; b.onclick = a.fn;
+      if (a.disabled) b.disabled = true;
+      p.append(' ', b);
+    }
     el.appendChild(p);
   });
 }

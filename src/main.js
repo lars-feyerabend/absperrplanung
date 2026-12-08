@@ -69,7 +69,8 @@ function setPhase(next, preparedSeal) {
 function checkSeal() {
   Object.assign(st, planSeal(ui === 'planen' ? st.net : null, pl.posts, pl.radius, S.tol, S.bt));
 }
-const STAND_WARNING = 'Die Planung wurde mit einem anderen Kartenstand berechnet. Bitte neu berechnen.';
+// Die Warnzeile bietet dazu „Neu berechnen“ und „Posten behalten und prüfen“ an (planHints).
+const STAND_WARNING = 'Die Planung wurde mit einem anderen Kartenstand berechnet.';
 // Auf Papier lässt sich nicht neu berechnen; dort steht nur, was für die Planung gilt.
 const STAND_WARNING_PAPER = 'Die Planung beruht auf einem anderen Kartenstand und wurde nicht neu berechnet.';
 function planSeal(net, posts, radius, tol, bt, issue = st.mapIssue, priorStand = pl.priorStand) {
@@ -299,11 +300,25 @@ function recalc() {
   pl.basis = settingsKey(); pl.priorStand = null; pl.edited = false; st.sel = -1; hideInfo();
   checkSeal(); renderSide(); draw();
 }
+// Behält alle Posten und bindet die Planung an den vorhandenen Kartenstand. Danach gilt das Ergebnis der
+// Dichtheitsprüfung auf diesem Stand; „Neu berechnen“ ersetzt dagegen alle Posten (Maintainer, 08.12.2026).
+function keepPosts() {
+  if (!st.net || st.mapIssue || !pl.priorStand) return;
+  record();
+  pl.priorStand = null;
+  checkSeal(); renderSide(); draw();
+  flash('Die Posten bleiben. Die Planung gilt jetzt für den vorhandenen Kartenstand.');
+}
 function planHints() {
   const h = [], sl = st.seal;
   if (!pl.posts.length) h.push({ text: 'Noch keine Posten. Die Berechnung setzt sie nach den Einstellungen.' });
   if (stale()) h.push({ text: 'Die Posten passen nicht mehr zu den Einstellungen.', warn: true, action: { label: 'Neu berechnen', fn: recalc } });
-  if (sl?.unchecked) h.push({ text: `Dichtheit nicht prüfbar. ${sl.reason}`, warn: true });
+  if (sl?.unchecked) {
+    const blocked = !!st.mapIssue;
+    h.push({ text: `Dichtheit nicht prüfbar. ${sl.reason}`, warn: true, actions: pl.priorStand ? [
+      { label: 'Neu berechnen', fn: recalc, disabled: blocked },
+      { label: 'Posten behalten und prüfen', fn: keepPosts, disabled: blocked }] : null });
+  }
   if (pl.priorStand) for (const text of standComparison(pl.priorStand, st.mapRegions)) h.push({ text });
   if (sl?.open && pl.posts.length) h.push({ text: `${fmt(sl.open)} ${sl.open === 1 ? 'Zugang ist' : 'Zugänge sind'} nicht gesperrt.`, warn: true, action: { label: 'Zeigen', fn: showEntrance } });
   return h;
