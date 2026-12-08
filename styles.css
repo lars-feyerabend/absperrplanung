@@ -228,6 +228,7 @@ canvas.place{cursor:crosshair}
 .hintline p{overflow-wrap:anywhere;margin:8px 0 0;padding:7px 10px;border-radius:var(--r);background:var(--sunk);font-size:13px;display:flex;align-items:center;gap:8px;justify-content:space-between}
 .hintline p.warn{background:color-mix(in srgb,var(--warn) 9%,transparent)}
 .hintline .btn{flex:none}
+.hintline p.stack{flex-wrap:wrap;justify-content:flex-start}
 .posts,.marks{list-style:none;margin:0;padding:0}
 .posts li,.marks li{position:relative;display:grid;align-items:center;gap:10px;padding:7px 6px;border-radius:8px;cursor:pointer}
 .posts li{grid-template-columns:26px minmax(0,1fr) auto}

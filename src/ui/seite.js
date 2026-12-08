@@ -58,7 +58,10 @@ export function renderHints(el, items) {
   items.forEach((h) => {
     const p = document.createElement('p'); if (h.warn) p.className = 'warn';
     p.textContent = h.text;
-    for (const a of h.actions || (h.action ? [h.action] : [])) {
+    const actions = h.actions || (h.action ? [h.action] : []);
+    // Mehrere Knöpfe passen nicht neben den Text; sie rücken unter ihn, statt ihn auf Buchstabenbreite zu drücken.
+    if (actions.length > 1) p.classList.add('stack');
+    for (const a of actions) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = a.label; b.onclick = a.fn;
       if (a.disabled) b.disabled = true;
       p.append(' ', b);
