@@ -1,6 +1,6 @@
 {
   "name": "absperrplanung",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
   "description": "Absperrplanung: Absperrposten und Personalbedarf um einen Mittelpunkt aus OpenStreetMap-Daten ermitteln",
   "type": "module",
