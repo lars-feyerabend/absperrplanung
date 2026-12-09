@@ -132,20 +132,27 @@ VCPKG_ROOT=~/vcpkg tools/build-osmium.sh   # osmium statisch gebaut nach vendor/
 npm run dist                               # electron-builder, Ergebnis in dist/
 ```
 
-`tools/build-osmium.sh` baut osmium-tool mit libosmium und protozero. Es prüft die Tags dieser drei Projekte gegen die festgelegten Commits. Boost, bzip2, expat, lz4, zlib und nlohmann-json kommen über vcpkg und werden statisch gelinkt. Das Skript prüft, dass die Datei nur an Systembibliotheken hängt, und legt die Lizenztexte nach `vendor/licenses/`. Der Release-Bau holt vcpkg per Commit. Für einen lokalen Bau checkt man nach dem Klonen denselben Commit mit `git -C ~/vcpkg checkout --detach "$(tools/build-osmium.sh --vcpkg-commit)"` aus und startet `~/vcpkg/bootstrap-vcpkg.sh -disableMetrics`.
+`tools/build-osmium.sh` baut osmium-tool mit libosmium und protozero. Es prüft die Tags dieser drei Projekte gegen die festgelegten Commits. Boost, bzip2, expat, lz4, zlib und nlohmann-json kommen über vcpkg und werden statisch gelinkt. Das Skript prüft, dass die Datei nur an Systembibliotheken hängt, und legt die Lizenztexte nach `vendor/licenses/`. Unter `vendor/herkunft/<plattform>-<arch>/` hält es fest, welcher Lauf osmium gebaut hat, und kopiert die Statusdatei von vcpkg mit allen installierten Ports; beides kommt nicht ins Paket. Der Release-Bau holt vcpkg per Commit. Für einen lokalen Bau checkt man nach dem Klonen denselben Commit mit `git -C ~/vcpkg checkout --detach "$(tools/build-osmium.sh --vcpkg-commit)"` aus und startet `~/vcpkg/bootstrap-vcpkg.sh -disableMetrics`.
 
 Die Releases baut GitHub Actions (`.github/workflows/release.yml`) für Windows x64, macOS Apple Silicon und Linux x64. Ablauf für eine neue Version:
 
 1. Bei Codeänderungen die Minor-Version in `package.json` und der Sperrdatei erhöhen (etwa von `1.0.3` auf `1.1.0`), committen und nach `main` bringen. Patch-Versionen sind für automatische Releases mit reinen Abhängigkeitsupdates vorgesehen.
 2. Den freigegebenen Tag setzen und pushen, etwa mit `git tag v1.1.0` und `git push origin v1.1.0`. Der Tag muss zur Version passen, sonst bricht der Lauf ab.
-3. Der Lauf baut alle drei Plattformen und veröffentlicht das Release mit Prüfsummen direkt. „Run workflow“ in GitHub ist ein Probelauf ohne Release; die Dateien liegen dann als Artefakte am Lauf.
+3. Der Lauf baut alle drei Plattformen und veröffentlicht das Release direkt. „Run workflow“ in GitHub ist ein Probelauf ohne Release; die Dateien, die Stücklisten und der Entwurf des Release-Texts liegen dann als Artefakte am Lauf. Die Option „osmium ohne Cache neu bauen“ prüft dabei den Weg eines Tag-Laufs.
+
+Was ein Release enthält und wie man es prüft:
+
+- **Pakete** für die drei Plattformen und `SHA256SUMS.txt` mit den SHA-256-Prüfsummen aller Dateien des Releases.
+- **Stückliste je Plattform** (`Absperrplanung-<version>-<plattform>.cdx.json`, Format CycloneDX 1.6). Sie nennt die App mit Quellcommit, Electron mit Chromium, Node und V8, osmium-tool, libosmium und protozero mit Tag und Commit, vcpkg mit Commit und alle Ports, die vcpkg im Build von osmium installiert hat, dazu die Schriften mit Prüfsumme und die taktischen Zeichen mit der Prüfsumme des Quellarchivs. Die Versionen von Electron, Chromium, Node und V8 liefert das Electron aus `node_modules`, das electron-builder paketiert; sie sind nicht aus dem fertigen Paket gelesen. Die Prüfsumme von osmium ist die der Datei im Paket. Unter macOS ändert sich die Datei beim Paketieren, vermutlich durch die Ad-hoc-Signatur der App; deshalb steht die Prüfsumme vor dem Paketieren zusätzlich dabei. Gegen das Schema von CycloneDX ist die Stückliste nicht maschinell geprüft.
+- **Herkunft von osmium:** Ein Tag-Lauf baut osmium ohne Cache neu. Probeläufe und Pull Requests übernehmen osmium aus dem Cache; die Stückliste nennt dann den Lauf und den Commit, mit denen es gebaut wurde.
+- **Release-Text:** Er beginnt mit Quellcommit und Lauf, den Versionen der Bestandteile, dem Ergebnis des Rauchtests je Plattform (so, wie er tatsächlich gelaufen ist), den Prüfsummen und dem Hinweis zur Signatur. Darunter folgen die Notizen, die GitHub aus den Pull Requests erzeugt. Das Skript dafür ist `tools/release-info.mjs`, geprüft von `test/release-info.mjs`.
 
 macOS-Builds tragen eine Ad-hoc-Signatur, Windows- und Linux-Builds keine (ADR-0005, Entscheidung 8). Ein lokal gebautes DMG kann mit einem Entwicklerzertifikat aus dem eigenen Schlüsselbund signiert sein; zum Weitergeben gelten nur die Builds aus GitHub Actions.
 
 ### Tests
 
 ```bash
-npm test                        # Rechenkern, Regionspakete, Wiederanlauf, Übertragungsgrenzen und App-Dateien
+npm test                        # Rechenkern, Regionspakete, Wiederanlauf, Übertragungsgrenzen, App-Dateien, Stückliste
 REGION_DIR=paket-koeln npm test # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=koeln-regbez-latest.osm.pbf npm run test:app
 REGION=<installierte region> node test/karte-tempo.mjs

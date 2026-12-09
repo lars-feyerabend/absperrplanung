@@ -38,6 +38,7 @@ src/render.js           Kartendarstellung auf Canvas (Bildschirm, Druck, Übersi
 src/print.js            Druckansicht mit Lageübersicht quer, Postenliste und Handkarten
 tools/zeichen-import.mjs prüft die SHA-256-Summe und liest die taktischen Zeichen aus release.zip ein (assets/zeichen/)
 tools/build-osmium.sh   baut osmium statisch für die eigene Plattform nach vendor/ (vcpkg, ADR-0005 Nachtrag Build)
+tools/release-info.mjs  schreibt im Release-Lauf die Stückliste je Plattform (CycloneDX) und den Kopf des Release-Texts
 .github/dependabot.yml Dependabot prüft npm-Pakete und GitHub Actions auf Updates.
 .github/workflows/      release.yml baut Windows, macOS und Linux und veröffentlicht bei einem Tag v*; ci.yml npm test
 .github/workflows/nativ-abgleich.yml schlägt neuere native Veröffentlichungen per Pull Request vor und startet einen Release-Probelauf.
@@ -52,7 +53,7 @@ LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften,
 
 ```bash
 npm run app          # startet die Electron-App (vorher npm install; osmium muss installiert sein)
-npm test             # Dichtheit (768 Fälle), Koordinaten, Regionspakete, Wiederanlauf, Übertragungsgrenzen und App-Dateien
+npm test             # Dichtheit (768 Fälle), Koordinaten, Regionspakete, Wiederanlauf, Übertragungsgrenzen, App-Dateien, Stückliste und Release-Text
 REGION_DIR=<paket> npm test               # zusätzlich Abgleich eines gebauten Pakets mit den Daten vom 15.11.2026
 REGION_PBF=<auszug.osm.pbf> npm run test:app   # App und PDF-Inhalte mit pdftotext prüfen, nur außerhalb der Sandbox
 REGION=<installierte region> node test/karte-tempo.mjs  # Bildzeit beim Verschieben und Zoomen, nur außerhalb der Sandbox
