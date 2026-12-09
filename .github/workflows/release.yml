@@ -1,6 +1,7 @@
 # Baut osmium und die App für Windows x64, macOS (Apple Silicon) und Linux x64 (ADR-0005, Nachtrag Build und Release).
 # Ein Tag v* veröffentlicht das Release direkt (Maintainer, 29.11.2026). „Run workflow“ und Pull Requests, die den Bau ändern,
-# sind Probeläufe: Sie bauen alles und legen die Dateien als Artefakte ab, veröffentlichen aber nichts.
+# sind Probeläufe: Sie bauen alles und legen die Dateien, die Stücklisten und den Release-Text als Artefakte ab,
+# veröffentlichen aber nichts. Ein Tag-Lauf baut osmium ohne Cache neu, damit die Herkunft des Programms im Release belegt ist.
 name: Release
 
 on:
@@ -12,10 +13,14 @@ on:
         description: 'Auch DMG, NSIS-Installer und AppImage mit der App prüfen'
         type: boolean
         default: false
+      osmium_neu:
+        description: 'osmium ohne Cache neu bauen, wie bei einem Release-Tag'
+        type: boolean
+        default: false
   # Auch reine Updates einer GitHub Action durch Dependabot bekommen den Linux-Rauchtest, ebenso Änderungen an dem Code,
-  # mit dem der Rauchtest die Region baut und freischaltet.
+  # mit dem der Rauchtest die Region baut und freischaltet, und an Stückliste und Release-Text.
   pull_request:
-    paths: ['.github/workflows/**', 'tools/build-osmium.sh', 'package.json', 'package-lock.json', 'test/release-smoke.mjs', 'test/fixtures/**', 'tools/region-build.mjs', 'electron/worker.mjs', 'electron/region-generations.mjs']
+    paths: ['.github/workflows/**', 'tools/build-osmium.sh', 'package.json', 'package-lock.json', 'test/release-smoke.mjs', 'test/fixtures/**', 'tools/region-build.mjs', 'electron/worker.mjs', 'electron/region-generations.mjs', 'tools/release-info.mjs']
 
 permissions:
   contents: read
@@ -34,7 +39,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Ein Tag-Lauf und ein Probelauf mit osmium_neu überspringen den Cache; dann laufen die beiden folgenden Schritte
       - id: cache
+        if: github.event_name != 'push' && !inputs.osmium_neu
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor
@@ -86,6 +93,10 @@ jobs:
             if [ "$RUNNER_OS" != Windows ] && [ ! -x "$f" ]; then echo "$f ist nicht ausführbar."; exit 1; fi
             "$f" --version
           done
+      # Stückliste für dieses Paket; die Versionen von Electron, Chromium, Node und V8 liefert das Electron aus
+      # node_modules, das electron-builder eben paketiert hat
+      - name: Stückliste
+        run: node tools/release-info.mjs sbom --platform ${{ matrix.platform }} --dist dist --out-dir dist
       - name: Linux-Rauchtest ohne Installer
         if: runner.os == 'Linux'
         run: xvfb-run -a node test/release-smoke.mjs dist/linux-unpacked/absperrplanung dist/linux-unpacked/resources/bin/linux-x64/osmium
@@ -119,6 +130,13 @@ jobs:
           $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$dest" -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Installation fehlgeschlagen ($($process.ExitCode))." }
           node test/release-smoke.mjs "$dest/Absperrplanung.exe" "$dest/resources/bin/win32-x64/osmium.exe"
+      # Wird nur erreicht, wenn alle Rauchtests davor bestanden haben; hält fest, welche davon gelaufen sind
+      - name: Ergebnis des Rauchtests festhalten
+        shell: bash
+        run: |
+          mkdir -p ergebnis
+          printf '{"platform":"%s","full":%s}\n' '${{ matrix.platform }}' '${{ (github.event_name == 'push' || inputs.full_smoke) && 'true' || 'false' }}' > 'ergebnis/ergebnis-${{ matrix.platform }}.json'
+          cat 'ergebnis/ergebnis-${{ matrix.platform }}.json'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-${{ matrix.platform }}
@@ -126,11 +144,54 @@ jobs:
             dist/*.dmg
             dist/*.exe
             dist/*.AppImage
+            dist/*.cdx.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ergebnis-${{ matrix.platform }}
+          path: ergebnis/
+          if-no-files-found: error
+
+  # Prüfsummen und Release-Text entstehen in jedem Lauf, nur mit Leserechten, damit ein Probelauf alles außer dem
+  # Veröffentlichen durchläuft
+  text:
+    name: Prüfsummen und Release-Text
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-*
+          path: out
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ergebnis-*
+          path: ergebnis
+          merge-multiple: true
+      - name: Prüfsummen
+        working-directory: out
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release-Text
+        run: node tools/release-info.mjs text --assets out --results ergebnis --out release-text.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dateien
+          path: out/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-text
+          path: release-text.md
           if-no-files-found: error
 
   release:
     name: Release veröffentlichen
-    needs: app
+    needs: text
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -138,13 +199,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: app-*
+          name: release-dateien
           path: out
-          merge-multiple: true
-      - name: Prüfsummen
-        working-directory: out
-        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-text
+          path: text
+      # --notes setzt den eigenen Text vor die von GitHub erzeugten Notizen (Hilfe von gh release create)
       - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Absperrplanung ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Absperrplanung ${GITHUB_REF_NAME#v}" --notes "$(cat text/release-text.md)" --generate-notes

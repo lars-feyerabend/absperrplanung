@@ -3,7 +3,8 @@
 # Die App legt sie im Paket unter resources/bin/<platform>-<arch>/ ab; dort sucht osmiumPath() in electron/regions.mjs.
 #
 # Aufruf:   tools/build-osmium.sh
-# Ergebnis: vendor/osmium/<platform>-<arch>/osmium[.exe] und die Lizenztexte unter vendor/licenses/
+# Ergebnis: vendor/osmium/<platform>-<arch>/osmium[.exe], die Lizenztexte unter vendor/licenses/ und die Herkunft
+#           für die Stückliste unter vendor/herkunft/<platform>-<arch>/
 #
 # Braucht git, cmake, einen C++-Compiler (Xcode-Werkzeuge, build-essential oder Visual Studio) und vcpkg. vcpkg wird
 # über VCPKG_ROOT oder VCPKG_INSTALLATION_ROOT gefunden (auf den Runnern von GitHub vorinstalliert). Lokal:
@@ -120,4 +121,23 @@ cp "$WORK/osmium-tool/LICENSE.txt" "$LIC/osmium-tool.txt"
 cp "$WORK/libosmium/LICENSE" "$LIC/libosmium.txt"
 cp "$WORK/protozero/LICENSE.md" "$LIC/protozero.txt"
 for p in "${PORTS[@]}"; do cp "$VCPKG_ROOT/installed/$TRIPLET/share/$p/copyright" "$LIC/$p.txt"; done
+
+# Herkunft für die Stückliste (tools/release-info.mjs): welcher Lauf osmium gebaut hat und welche Ports vcpkg dafür
+# installiert hat. Der Ordner liegt in vendor/ und damit im Cache des Release-Laufs, aber außerhalb der Ordner, die
+# electron-builder ins Paket kopiert.
+HER="$ROOT/vendor/herkunft/$PLATFORM"
+mkdir -p "$HER"
+if command -v sha256sum >/dev/null; then OSMIUM_SHA256=$(sha256sum "$DEST/$EXE" | awk '{print $1}')
+else OSMIUM_SHA256=$(shasum -a 256 "$DEST/$EXE" | awk '{print $1}'); fi
+{
+  echo "GITHUB_RUN_ID=${GITHUB_RUN_ID:-}"
+  echo "GITHUB_SHA=${GITHUB_SHA:-}"
+  echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "TRIPLET=$TRIPLET"
+  echo "OSMIUM_SHA256=$OSMIUM_SHA256"
+} > "$HER/lauf.txt"
+cp "$VCPKG_ROOT/installed/vcpkg/status" "$HER/vcpkg-status"
+echo "Herkunft in $HER:"
+cat "$HER/lauf.txt"
+grep -E '^(Package|Version|Architecture|Feature|Status):' "$HER/vcpkg-status" || true
 echo "Fertig: $DEST/$EXE"
