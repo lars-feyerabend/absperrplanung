@@ -69,7 +69,7 @@ Die App merkt sich Radius, Wegearten und Kräfte je Posten, aber nie einen Mitte
 
 ## Fragen und Feedback
 
-Fragen, Fehler und Wünsche bitte als [Issue auf GitHub](https://github.com/lars-feyerabend/absperrplanung/issues). Hilfreich sind die Version (steht im Dateinamen des Downloads), das Betriebssystem und was man getan hat.
+Fragen, Fehler und Wünsche bitte als [Issue auf GitHub](https://github.com/lars-feyerabend/absperrplanung/issues). Hilfreich sind die Version (steht im Dateinamen des Downloads), das Betriebssystem und was man getan hat. Eine Sicherheitslücke bitte nicht als Issue, sondern privat melden; wie das geht, steht in `SECURITY.md`.
 
 ⚠️ Issues sind öffentlich. Bitte keine echten Einsatzorte, Planungsdateien oder Ausdrucke realer Lagen hochladen; für einen Fehler genügt fast immer eine vergleichbare Stelle oder eine Beschreibung.
 

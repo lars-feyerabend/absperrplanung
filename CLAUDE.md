@@ -48,6 +48,7 @@ test/                   Dichtheit, Koordinaten, Regionspaket (npm test); App von
 docs/adr/               Entscheidungen, Index in docs/adr/README.md
 memory/                 Auto-Memory, nur lokal und von Git ausgeschlossen (siehe unten)
 LICENSE                 EUPL-1.2; THIRD-PARTY-NOTICES.md für osmium, Schriften, Zeichen, Electron, OSM-Daten
+SECURITY.md             Meldeweg für Sicherheitslücken über die private Meldung in GitHub, ohne zugesagte Antwortzeiten
 ```
 ## Befehle
 
